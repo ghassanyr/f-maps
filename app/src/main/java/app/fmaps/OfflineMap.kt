@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import org.mapsforge.core.model.Tile
@@ -160,20 +161,39 @@ class OfflineMap private constructor(private val context: Context) {
         source = null
     }
 
-    /** Draws one tile. With [whole], only if the map covers all of it; otherwise if it covers any of it. */
-    fun tile(z: Int, x: Int, y: Int, whole: Boolean): Bitmap? = synchronized(lock) {
+    /** Whether the last tile came out well, so that the map can say what it shows. */
+    @Volatile var working = false
+        private set
+
+    /** How much of a tile this map covers. */
+    enum class Cover { NONE, PART, ALL }
+
+    fun cover(z: Int, x: Int, y: Int): Cover = synchronized(lock) {
+        val s = open() ?: return Cover.NONE
+        val box = Tile(x, y, z.toByte(), s.display.tileSize).boundingBox
+        val area = s.map.boundingBox()
+        when {
+            z < MIN_ZOOM || !box.intersects(area) -> Cover.NONE
+            box.minLatitude >= area.minLatitude && box.maxLatitude <= area.maxLatitude &&
+                box.minLongitude >= area.minLongitude && box.maxLongitude <= area.maxLongitude -> Cover.ALL
+            else -> Cover.PART
+        }
+    }
+
+    /** Draws one tile. Where the map ends, [around] shows instead: the online tile, if there is one. */
+    fun tile(z: Int, x: Int, y: Int, around: Bitmap?): Bitmap? = synchronized(lock) {
         val s = open() ?: return null
         val tile = Tile(x, y, z.toByte(), s.display.tileSize)
-        val area = s.map.boundingBox()
-        val box = tile.boundingBox
-        val inside = box.minLatitude >= area.minLatitude && box.maxLatitude <= area.maxLatitude &&
-            box.minLongitude >= area.minLongitude && box.maxLongitude <= area.maxLongitude
-        // Seen from further away, the online map is easier to read, and there are few such tiles.
-        if (if (whole) !inside || z < 14 else !box.intersects(area)) return null
-        val drawn = s.renderer.executeJob(RendererJob(tile, s.map, s.theme, s.display, 1f, true, false)) ?: return null
+        val drawn = s.renderer.executeJob(RendererJob(tile, s.map, s.theme, s.display, 1f, true, false))
+        working = drawn != null
+        if (drawn == null) return null
         val size = s.display.tileSize
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
+        val area = s.map.boundingBox().getPositionRelativeToTile(tile)
         Canvas(out).apply {
+            drawColor(NOTHING)
+            if (around != null) drawBitmap(around, null, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
+            clipRect(area.left.toFloat(), area.top.toFloat(), area.right.toFloat(), area.bottom.toFloat())
             drawColor(LAND)
             drawPath(sea.over(z, x, y, size), seaPaint)
             drawBitmap(AndroidGraphicFactory.getBitmap(drawn), 0f, 0f, null)
@@ -225,6 +245,9 @@ class OfflineMap private constructor(private val context: Context) {
     }
 
     companion object {
+        /** Further out, the covered area is only a small part of the screen. */
+        private const val MIN_ZOOM = 10
+        private val NOTHING = Color.rgb(0xE6, 0xE4, 0xDF)
         private val LAND = Color.rgb(0xF8, 0xF8, 0xF8)
         private val SEA = Color.rgb(0xB3, 0xDD, 0xFF) // the colour of lakes in the map's own style
         const val DOWNLOAD_MB = 26

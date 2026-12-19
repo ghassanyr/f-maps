@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">f-maps</string>
     <string name="map">Map</string>
+    <string name="credit_online">Online map · © OpenStreetMap contributors</string>
+    <string name="credit_offline">Offline map · © OpenStreetMap contributors</string>
     <string name="tab_route">Route</string>
     <string name="tab_lines">Lines</string>
     <string name="tab_settings">Settings</string>

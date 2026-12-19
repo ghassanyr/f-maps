@@ -308,13 +308,15 @@ class MapView(context: Context) : View(context) {
         canvas.drawText(m.label, x - half + room + 7 * density, y + 4.3f * density, text)
     }
 
-    private val credit = "© OpenStreetMap contributors"
+    private val offline = OfflineMap.get(context)
     private val creditPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 10 * density
         color = Color.rgb(0x33, 0x33, 0x33)
     }
 
     private fun drawCredit(canvas: Canvas) {
+        val source = if (offline.installed && offline.working) R.string.credit_offline else R.string.credit_online
+        val credit = context.getString(source)
         val w = creditPaint.measureText(credit) + 10 * density
         fill.color = Color.argb(200, 255, 255, 255)
         canvas.drawRect(width - w, height - 16 * density, width.toFloat(), height.toFloat(), fill)
@@ -374,8 +376,11 @@ private class Tiles(private val folder: File, private val offline: OfflineMap, p
         return null
     }
 
-    private fun fetch(z: Int, x: Int, y: Int): Bitmap? =
-        offline.tile(z, x, y, whole = true) ?: online(z, x, y) ?: offline.tile(z, x, y, whole = false)
+    private fun fetch(z: Int, x: Int, y: Int): Bitmap? = when (offline.cover(z, x, y)) {
+        OfflineMap.Cover.ALL -> offline.tile(z, x, y, null) ?: online(z, x, y)
+        OfflineMap.Cover.PART -> online(z, x, y).let { offline.tile(z, x, y, it) ?: it }
+        OfflineMap.Cover.NONE -> online(z, x, y)
+    }
 
     private fun online(z: Int, x: Int, y: Int): Bitmap? {
         val file = File(folder, "$z-$x-$y.png")
