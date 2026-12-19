@@ -33,5 +33,8 @@ android {
 }
 
 dependencies {
+    // Draws the optional offline map.
+    implementation("org.mapsforge:mapsforge-map-android:0.25.0")
+    implementation("org.mapsforge:mapsforge-themes:0.25.0")
     testImplementation("junit:junit:4.13.2")
 }

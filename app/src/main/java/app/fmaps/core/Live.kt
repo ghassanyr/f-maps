@@ -4,7 +4,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 class Bus(
-    val door: String, val point: Point, val route: String, val towards: String,
+    val point: Point, val route: String, val towards: String,
     val nearStop: String, val seen: LocalDateTime,
 )
 
@@ -37,7 +37,7 @@ object Live {
                 ?: return@mapNotNull null
             if (lat !in 40.5..41.8 || lon !in 27.8..30.2) return@mapNotNull null
             Bus(
-                f["kapino"].orEmpty(), Point(lat, lon), f["guzergahkodu"].orEmpty(), f["yon"].orEmpty(),
+                Point(lat, lon), f["guzergahkodu"].orEmpty(), f["yon"].orEmpty(),
                 f["yakinDurakKodu"].orEmpty(), seen,
             )
         }.toList()

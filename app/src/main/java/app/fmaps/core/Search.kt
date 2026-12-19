@@ -3,7 +3,7 @@ package app.fmaps.core
 /** Finding stops and lines by typed text, with or without Turkish letters. */
 class Search(private val net: Network) {
     /** Stops with the same name that lie close together are one place to a person. */
-    class Place(val name: String, val detail: String, val point: Point, val modes: Set<Mode>)
+    class Place(val name: String, val detail: String, val point: Point, val modes: Set<Mode>, val main: Line)
 
     private class Entry(val key: String, val place: Place)
 
@@ -25,10 +25,11 @@ class Search(private val net: Network) {
         val modes = stops.map { net.stopMode[it] }.toSortedSet()
         val lines = stops.flatMap { s -> (net.callsFrom[s] until net.callsFrom[s + 1]).map { net.line(net.callPattern[it]) } }
             .groupingBy { it }.eachCount().entries
-            .sortedWith(compareBy({ it.key.mode == Mode.BUS }, { -it.value })).map { it.key.name }.distinct()
-        val shown = lines.take(5).joinToString(", ") + if (lines.size > 5) " +${lines.size - 5}" else ""
+            .sortedWith(compareBy({ it.key.mode == Mode.BUS }, { -it.value })).map { it.key }
+        val names = lines.map { it.name }.distinct()
+        val shown = names.take(5).joinToString(", ") + if (names.size > 5) " +${names.size - 5}" else ""
         val centre = Point(stops.sumOf { net.stopPoint[it].lat } / stops.size, stops.sumOf { net.stopPoint[it].lon } / stops.size)
-        return Place(net.stopName[stops[0]], modes.joinToString(", ") { it.label } + " · " + shown, centre, modes)
+        return Place(net.stopName[stops[0]], modes.joinToString(", ") { it.label } + " · " + shown, centre, modes, lines[0])
     }
 
     fun places(query: String, limit: Int = 40): List<Place> {
@@ -38,7 +39,7 @@ class Search(private val net: Network) {
         return places.filter { e -> words.all { w -> e.key.startsWith(w) || " $w" in e.key } }
             .sortedWith(
                 compareBy(
-                    { if (it.key == typed) 0 else if (it.key.startsWith(typed)) 1 else 2 },
+                    { match(it.key, typed) },
                     { e -> -e.place.modes.maxOf { it.ordinal } },
                     { it.key.length },
                 ),
@@ -66,6 +67,9 @@ class Search(private val net: Network) {
     companion object {
         private const val FROM = "ığüşöçâîû"
         private const val TO = "igusocaiu"
+
+        /** 0 for the whole name, 1 for its beginning, 2 for anything else. Both must be [plain]. */
+        fun match(key: String, typed: String) = if (key == typed) 0 else if (key.startsWith(typed)) 1 else 2
 
         fun plain(text: String): String {
             val out = StringBuilder(text.length)

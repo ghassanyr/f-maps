@@ -8,10 +8,11 @@ route between two points with the right vehicles, stops and transfers (aktarma).
 | Topic | Decision |
 |---|---|
 | Platform | Android 12 or newer (min SDK 31) |
-| Stack | Native Kotlin with Android's own views. No UI framework, as few libraries as possible |
+| Stack | Native Kotlin with Android's own views. No UI framework, as few libraries as possible (one: Mapsforge, for the offline map) |
 | Where it runs | A script on the PC builds the timetable file, which ships inside the app. The phone calculates routes itself and calls IBB directly. No server |
 | Transport | IETT buses, metro, Marmaray, ferries. No tram, funicular, cable car, minibus or dolmuş |
-| Map | Online OpenStreetMap tiles, cached on the phone |
+| Map | Online OpenStreetMap tiles, cached on the phone. Optional offline map of central Istanbul (26 MB download from BBBike), offered on the first start and in Settings |
+| Place search | A list of about 146,000 places ships in the app. A button searches online with Photon; text is sent only when it is tapped |
 | Language | English interface; stop and line names stay in Turkish |
 | Old timetables | Use the freshest source that works. If it fails, use the older data and mark times as approximate |
 
@@ -37,7 +38,7 @@ Known problems in the data:
 
 ## Phases
 
-Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a real phone is still open; so far the app ran only on an Android 16 emulator. Measured: the app file is 1.3 MB, and a route search takes 33 to 273 ms on the PC (not measured on a phone).
+Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a real phone is still open; so far the app ran only on an Android 16 emulator. Version 2 (same day) added place search, the offline map, a settings page, timetables for each line, line icons and readable stop names. Measured: the app file is 3.0 MB, and a route search takes 33 to 273 ms on the PC (not measured on a phone).
 
 ### 1. Timetable builder (PC)
 
@@ -75,11 +76,18 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 
 - Test on a real phone, measure app size and route calculation time, write a short README on building, installing and updating timetables.
 
+### 7. Version 2
+
+- Place search, offline map, settings page, timetable screen, icons, readable names.
+- **Done when:** a route can be planned from a street or building, the map works in airplane mode after the download, and every line shows its week of departures.
+
 ## Risks
 
 - The bus timetable ends on 31 December 2026. After that the app keeps using it, marked as approximate, until IBB publishes a new one and the builder is run again.
 - Operator websites can change and break the builder. The older data then takes over for that operator.
 - IBB can change or limit its live service. Timetables and routes still work without it.
+- The offline map covers 40.90 to 41.27 north and 28.66 to 29.27 east. About a quarter of the stops, such as Silivri, Şile and Gebze, lie outside it and use the online map.
+- Photon and BBBike are free services without a guarantee. The app works without both.
 - OpenStreetMap's tile servers are for light use: the app identifies itself, caches tiles and shows the required credit.
 
 ## Not included

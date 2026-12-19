@@ -1,7 +1,9 @@
 package app.fmaps
 
 import android.app.Activity
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.util.TypedValue
@@ -11,12 +13,16 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import app.fmaps.core.Line
 import app.fmaps.core.Mode
+import app.fmaps.core.Search
+import app.fmaps.core.Spot
 
 /** The building blocks of every screen, so that they share one look. */
 class Ui(private val activity: Activity) {
@@ -40,6 +46,22 @@ class Ui(private val activity: Activity) {
             Mode.FERRY -> R.color.ferry
         },
     )
+
+    /** Metro lines have their own colour; everything else has the colour of its kind. */
+    fun color(line: Line) = METRO_COLORS[line.name]?.takeIf { line.mode == Mode.METRO } ?: color(line.mode)
+
+    fun icon(resource: Int, tint: Int): Drawable = activity.getDrawable(resource)!!.mutate().apply { setTint(tint) }
+
+    private fun iconOf(mode: Mode) = when (mode) {
+        Mode.BUS -> R.drawable.bus
+        Mode.FERRY -> R.drawable.ferry
+        else -> R.drawable.train
+    }
+
+    private fun TextView.startIcon(resource: Int, tint: Int, size: Int) {
+        setCompoundDrawablesRelative(icon(resource, tint).apply { setBounds(0, 0, dp(size), dp(size)) }, null, null, null)
+        compoundDrawablePadding = dp(size / 4)
+    }
 
     private fun box(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color)
@@ -79,13 +101,25 @@ class Ui(private val activity: Activity) {
         tappable(action)
     }
 
+    /** Wide button with an icon before its text. */
+    fun iconButton(resource: Int, label: String, action: () -> Unit) = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER
+        minimumHeight = dp(48)
+        background = box(raised, 10)
+        addView(text(label, 15f, accent, bold = true).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            startIcon(resource, accent, 20)
+        })
+        tappable(action)
+    }
+
     /** A labelled box that opens a search when tapped. */
-    fun field(label: String, value: String?, action: () -> Unit) = LinearLayout(activity).apply {
+    fun field(label: String, value: String?, labelWidth: Int = 44, action: () -> Unit) = LinearLayout(activity).apply {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(48)
         setPadding(dp(12), dp(6), dp(12), dp(6))
         background = box(raised, 10)
-        addView(text(label, 13f, muted).apply { width = dp(44) })
+        addView(text(label, 13f, muted).apply { width = dp(labelWidth) })
         addView(text(value ?: activity.getString(R.string.choose), 16f, if (value == null) muted else ink).apply { maxLines = 2 })
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }
         tappable(action)
@@ -113,6 +147,33 @@ class Ui(private val activity: Activity) {
         addView(text(detail, 13f, muted))
         tappable(action)
     }
+
+    /** A search result, with a sign in front that says what it is. */
+    private fun signed(sign: View, title: String, detail: String, action: () -> Unit) = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(54)
+        setPadding(0, dp(7), 0, dp(7))
+        addView(FrameLayout(activity).apply { addView(sign, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER)) },
+            LinearLayout.LayoutParams(dp(34), WRAP_CONTENT))
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, 0, 0)
+            addView(text(title, 16f, ink))
+            addView(text(detail, 13f, muted))
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        tappable(action)
+    }
+
+    private fun image(resource: Int, tint: Int) = ImageView(activity).apply { setImageDrawable(icon(resource, tint)) }
+
+    fun stopRow(place: Search.Place, action: () -> Unit): View {
+        val mode = place.main.mode
+        val sign = if (mode == Mode.METRO) chip(place.main) else image(iconOf(mode), color(mode))
+        return signed(sign, place.name, place.detail, action)
+    }
+
+    fun spotRow(spot: Spot, action: () -> Unit) =
+        signed(image(R.drawable.place, muted), spot.name, listOf(spot.kind, spot.district).filter { it != "" }.joinToString(" · "), action)
 
     fun detailOf(row: LinearLayout) = row.getChildAt(1) as TextView
 
@@ -147,10 +208,22 @@ class Ui(private val activity: Activity) {
         background = box(notice, 8)
     }
 
-    /** A line's number on the colour of its kind. */
+    /** The sign of a line: a round badge in the line's own colour for metro, otherwise its icon and number. */
     fun chip(line: Line) = text(line.name, 14f, activity.getColor(R.color.on_mode), bold = true).apply {
-        setPadding(dp(8), dp(2), dp(8), dp(3))
-        background = box(color(line.mode), 6)
+        val fill = color(line)
+        if (line.mode == Mode.METRO) {
+            width = dp(32)
+            height = dp(32)
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (line.name.length > 2) 12f else 14f)
+            setTextColor(if (Color.luminance(fill) > 0.3f) Color.BLACK else Color.WHITE)
+            background = box(fill, 16)
+        } else {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(3), dp(8), dp(3))
+            startIcon(iconOf(line.mode), activity.getColor(R.color.on_mode), 16)
+            background = box(fill, 6)
+        }
         contentDescription = "${line.mode.label} ${line.name}"
     }
 
@@ -181,5 +254,17 @@ class Ui(private val activity: Activity) {
         setPadding(dp(20), dp(2), 0, dp(2))
     }
 
+    /** The kind of a vehicle as a small white picture, for markers on the map. */
+    fun markerIcon(mode: Mode) = icon(iconOf(mode), Color.WHITE)
+
     fun toast(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+
+    private companion object {
+        /** From Metro Istanbul's own line list; M11 is run by TCDD and comes from OpenStreetMap. */
+        val METRO_COLORS = mapOf(
+            "M1A" to 0xFFEE3124, "M1B" to 0xFFEE3124, "M2" to 0xFF009944, "M3" to 0xFF00A8E1, "M4" to 0xFFE91E76,
+            "M5" to 0xFF683064, "M6" to 0xFFCAA977, "M7" to 0xFFF89ABA, "M8" to 0xFF447ABE, "M9" to 0xFFF0E514,
+            "M11" to 0xFFAB548F, "M12" to 0xFFC1D32F,
+        ).mapValues { it.value.toInt() }
+    }
 }

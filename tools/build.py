@@ -11,7 +11,9 @@ import bus
 import ferry
 import metro
 import old_feed
+import places
 import rail
+import sea
 import web
 from model import BUS, MODE_NAMES, Network, metres, write
 
@@ -50,6 +52,8 @@ def check(network):
                 problems.append(f"{n.name} {p.headsign}: stop times out of order")
             if any(not (0 <= t < 2880 and 0 < d < 600 and 0 < w < 128) for t, d, w in p.trips):
                 problems.append(f"{n.name} {p.headsign}: impossible trip")
+            if not p.headsign:
+                problems.append(f"{n.name} {p.code} has no direction name")
             length = sum(metres(network.position(a), network.position(b)) for a, b in zip(p.stops, p.stops[1:]))
             speed = length / 1000 / (min(d for _, d, _ in p.trips) / 60)
             # The old feed has some careless ferry times; those lines are marked as approximate anyway.
@@ -91,6 +95,11 @@ def main():
           f"{sum(len(n.patterns) for n in network.lines)} patterns, "
           f"{sum(len(p.trips) for n in network.lines for p in n.patterns)} trips, {links} walking links, "
           f"{web.requests_made} downloads")
+    for name, load in ("Places", places.load), ("Sea", sea.load):
+        try:
+            load(print)
+        except Exception as e:
+            print(f"!! {name} failed, the old file was kept: {type(e).__name__}: {e}")
 
 
 if __name__ == "__main__":

@@ -33,18 +33,22 @@ import app.fmaps.core.Line
 import app.fmaps.core.Live
 import app.fmaps.core.Mode
 import app.fmaps.core.Network
+import app.fmaps.core.Places
 import app.fmaps.core.Point
 import app.fmaps.core.Ride
 import app.fmaps.core.Router
 import app.fmaps.core.Search
+import app.fmaps.core.Spot
 import app.fmaps.core.Walk
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.concurrent.Executors
 
 private val ISTANBUL = ZoneId.of("Europe/Istanbul")
@@ -62,10 +66,12 @@ class MainActivity : Activity() {
     private lateinit var net: Network
     private lateinit var search: Search
     private lateinit var router: Router
+    private lateinit var places: Places
     private lateinit var board: Board
 
     private lateinit var root: LinearLayout
     private lateinit var map: MapView
+    private val offline by lazy { OfflineMap.get(this) }
     private lateinit var panel: FrameLayout
     private lateinit var tabs: List<TextView>
 
@@ -80,6 +86,11 @@ class MainActivity : Activity() {
     private var journeysDay: LocalDate = LocalDate.now(ISTANBUL)
     private var planning = 0
     private var lineQuery = ""
+
+    private var settingsOpen = false
+
+    /** Counts searches, so that the answer to an older one is dropped. */
+    @Volatile private var typing = 0
 
     /** Runs now and every few seconds while the current screen is open. */
     private var refresh: (() -> Unit)? = null
@@ -99,7 +110,7 @@ class MainActivity : Activity() {
         super.onCreate(state)
         map = MapView(this)
         panel = FrameLayout(this).apply { setBackgroundColor(ui.surface) }
-        tabs = listOf(getString(R.string.tab_route), getString(R.string.tab_lines)).mapIndexed { i, name ->
+        tabs = listOf(getString(R.string.tab_route), getString(R.string.tab_lines), getString(R.string.tab_settings)).mapIndexed { i, name ->
             ui.text(name, 15f, ui.ink, bold = true).apply {
                 gravity = Gravity.CENTER
                 isClickable = true
@@ -132,13 +143,18 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(root)
+        offline.onChange = { mapChanged ->
+            if (mapChanged) map.reload()
+            if (settingsOpen) draw()
+        }
         map.onLongPress = { p -> if (::router.isInitialized) choosePoint(p) }
 
         panel.addView(ui.text(getString(R.string.loading), 16f, ui.muted).apply { gravity = Gravity.CENTER })
         worker.execute {
             val result = runCatching {
                 val n = Network(assets.open("network.bin").use { it.readBytes() })
-                Loaded(n, Search(n), Router(n), Board(n))
+                val p = Places(assets.open("places.bin").use { it.readBytes() })
+                Loaded(n, Search(n), Router(n), Board(n), p)
             }
             main.post {
                 result.onSuccess {
@@ -146,13 +162,15 @@ class MainActivity : Activity() {
                     search = it.search
                     router = it.router
                     board = it.board
+                    places = it.places
                     openTab(0)
+                    offerMap()
                 }.onFailure { e -> message(getString(R.string.load_failed, e.message)) }
             }
         }
     }
 
-    private class Loaded(val net: Network, val search: Search, val router: Router, val board: Board)
+    private class Loaded(val net: Network, val search: Search, val router: Router, val board: Board, val places: Places)
 
     override fun onStart() {
         super.onStart()
@@ -167,6 +185,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        offline.onChange = null
         main.removeCallbacksAndMessages(null)
         worker.shutdownNow()
         online.shutdownNow()
@@ -179,7 +198,7 @@ class MainActivity : Activity() {
         if (!::router.isInitialized) return
         tabs.forEachIndexed { i, t -> t.setTextColor(if (i == index) ui.accent else ui.muted) }
         screens.clear()
-        push(if (index == 0) ::routeScreen else ::linesScreen)
+        push(listOf(::routeScreen, ::linesScreen, ::settingsScreen)[index])
     }
 
     private fun push(screen: () -> Unit) {
@@ -189,6 +208,8 @@ class MainActivity : Activity() {
 
     private fun draw() {
         refresh = null
+        settingsOpen = false
+        typing++
         main.removeCallbacks(ticker)
         map.vehicles = emptyList()
         hideKeyboard()
@@ -337,18 +358,64 @@ class MainActivity : Activity() {
     private fun placeScreen(end: End) {
         val results = ui.column()
         fun fill(query: String) {
-            results.removeAllViews()
+            val turn = ++typing
             if (query.isBlank()) {
+                results.removeAllViews()
                 results.addView(ui.row(getString(R.string.my_location), getString(R.string.my_location_hint)) { locate(end) })
                 results.addView(ui.text(getString(R.string.map_hint), 14f, ui.muted), ui.spaced(12))
                 return
             }
-            val found = search.places(query)
-            if (found.isEmpty()) results.addView(ui.text(getString(R.string.no_stop), 15f, ui.muted), ui.spaced(12))
-            found.forEach { p -> results.addView(ui.row(p.name, p.detail) { set(end, Place(p.name, p.point)) }) }
+            worker.execute {
+                if (turn != typing) return@execute
+                val found = find(query)
+                main.post {
+                    if (turn != typing || isDestroyed) return@post
+                    results.removeAllViews()
+                    if (found.isEmpty()) results.addView(ui.text(getString(R.string.no_stop), 15f, ui.muted), ui.spaced(12))
+                    found.forEach { results.addView(resultRow(it, end)) }
+                    results.addView(ui.button(getString(R.string.search_online)) { searchOnline(query, end, results) }, ui.spaced(12))
+                    results.addView(ui.text(getString(R.string.search_online_hint), 13f, ui.muted), ui.spaced(4))
+                }
+            }
         }
         val title = getString(if (end == End.FROM) R.string.search_from else R.string.search_to)
         show(searchLayout(title, "", results, ::fill))
+    }
+
+    /** Stops and other places together: whole names first, then beginnings, then the rest. */
+    private fun find(query: String): List<Any> {
+        val typed = Search.plain(query)
+        val spots = places.find(query).groupBy { Search.match(Search.plain(it.name), typed) }
+        val stops = search.places(query, if (spots.isEmpty()) 40 else 12).groupBy { Search.match(Search.plain(it.name), typed) }
+        return (0..2).flatMap { stops[it].orEmpty() + spots[it].orEmpty() }
+    }
+
+    private fun resultRow(found: Any, end: End): View = when (found) {
+        is Search.Place -> ui.stopRow(found) { set(end, Place(found.name, found.point)) }
+        is Spot -> ui.spotRow(found) { set(end, Place(found.name, found.point)) }
+        else -> error("not a search result")
+    }
+
+    private fun searchOnline(query: String, end: End, results: LinearLayout) {
+        val turn = ++typing
+        hideKeyboard()
+        results.removeAllViews()
+        results.addView(ui.text(getString(R.string.searching_online), 15f, ui.muted), ui.spaced(12))
+        online.execute {
+            val found = runCatching { Photon.search(query) }
+            main.post {
+                if (turn != typing || isDestroyed) return@post
+                results.removeAllViews()
+                val heading = when {
+                    found.isFailure -> R.string.online_failed
+                    found.getOrThrow().isEmpty() -> R.string.online_none
+                    else -> R.string.found_online
+                }
+                results.addView(ui.text(getString(heading), 15f, ui.muted), ui.spaced(12))
+                found.getOrNull()?.forEach { results.addView(resultRow(it, end)) }
+                if (found.isFailure) results.addView(ui.button(getString(R.string.search_online)) { searchOnline(query, end, results) }, ui.spaced(12))
+            }
+        }
     }
 
     private fun searchLayout(hint: String, start: String, results: LinearLayout, fill: (String) -> Unit): View {
@@ -483,7 +550,7 @@ class MainActivity : Activity() {
                     val about = if (approximate(line, journeysDay)) "~" else ""
                     val stops = leg.alight - leg.board
                     val others = board.alternatives(leg)
-                    list.addView(ui.step(ui.color(line.mode)).apply {
+                    list.addView(ui.step(ui.color(line)).apply {
                         addView(LinearLayout(context).apply {
                             gravity = Gravity.CENTER_VERTICAL
                             addView(ui.chip(line))
@@ -521,7 +588,10 @@ class MainActivity : Activity() {
                     for ((ride, row) in rows) row.text = result.fold({ approach(ride, it) }, { getString(R.string.live_failed) })
                     result.onSuccess { all ->
                         val mine = all.filter { b -> rows.any { Live.sameDirection(b.route, net.patternCode[it.first.pattern]) } }
-                        buses[line] = mine.map { busMarker(line, it) }
+                        buses[line] = mine.map { b ->
+                            val ride = rows.first { Live.sameDirection(b.route, net.patternCode[it.first.pattern]) }.first
+                            busMarker(line, net.patternHeadsign[ride.pattern], b)
+                        }
                         map.vehicles = buses.values.flatten()
                     }
                 }
@@ -539,8 +609,9 @@ class MainActivity : Activity() {
             ?: return getString(R.string.live_none)
         val away = at - next.first
         val seen = ago(next.second)
-        return if (away == 0) getString(R.string.live_here, next.second.door, seen)
-        else resources.getQuantityString(R.plurals.live_away, away, away, next.second.door, seen)
+        val name = net.line(ride.pattern).name
+        return if (away == 0) getString(R.string.live_here, name, seen)
+        else resources.getQuantityString(R.plurals.live_away, away, away, name, seen)
     }
 
     private fun drawJourney(j: Journey) {
@@ -554,7 +625,7 @@ class MainActivity : Activity() {
                 if (a != null && b != null) tracks += MapView.Track(listOf(a, b), ui.walkLine, dashed = true)
             }
             is Ride -> {
-                val color = ui.color(net.line(leg.pattern).mode)
+                val color = ui.color(net.line(leg.pattern))
                 val points = (leg.board..leg.alight).map { net.stopPoint[net.patternStops[it]] }
                 tracks += MapView.Track(points, color)
                 markers += MapView.Marker(points.first(), color)
@@ -594,7 +665,7 @@ class MainActivity : Activity() {
         val directions = board.directions(index)
         val direction = directions[way]
         val stops = net.stopsOf(direction.main)
-        val color = ui.color(line.mode)
+        val color = ui.color(line)
         val time = now()
         val today = time.toLocalDate()
         val second = time.toLocalTime().toSecondOfDay()
@@ -614,6 +685,7 @@ class MainActivity : Activity() {
             }
         }
         if (approximate(line, today)) list.addView(ui.notice(getString(R.string.line_approximate)), ui.spaced(8))
+        list.addView(ui.iconButton(R.drawable.clock, getString(R.string.timetables)) { push { timetableScreen(index, way) } }, ui.spaced(8))
         val status = ui.text(getString(if (line.mode == Mode.BUS) R.string.live_loading else R.string.no_live_line), 14f,
             if (line.mode == Mode.BUS) ui.live else ui.muted, bold = line.mode == Mode.BUS)
         list.addView(status, ui.spaced(8))
@@ -640,16 +712,133 @@ class MainActivity : Activity() {
                     val fresh = mine.filter { age(it) < 600 }
                     status.text = if (fresh.isEmpty()) getString(R.string.no_buses) else
                         resources.getQuantityString(R.plurals.buses, fresh.size, fresh.size, ago(fresh.minBy { age(it) }))
-                    map.vehicles = fresh.map { busMarker(line.name, it) }
+                    map.vehicles = fresh.map { busMarker(line.name, direction.towards, it) }
                     val here = fresh.groupBy { Live.stopIndex(net, direction.main, it) }
                     details.forEachIndexed { i, (view, times) ->
-                        val doors = here[i]?.joinToString(", ") { it.door }
-                        view.text = if (doors == null) times else getString(R.string.bus_here, doors) + "\n" + times
-                        view.setTextColor(if (doors == null) ui.muted else ui.live)
+                        val count = here[i]?.size ?: 0
+                        view.text = if (count == 0) times else resources.getQuantityString(R.plurals.bus_here, count, count) + "\n" + times
+                        view.setTextColor(if (count == 0) ui.muted else ui.live)
                     }
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------ timetables
+
+    /** All departures of a week from one stop, [at] places along the line. [chosen] is a weekday, Monday = 0. */
+    private fun timetableScreen(index: Int, way: Int, at: Int = 0, chosen: Int = now().dayOfWeek.value - 1) {
+        fun change(way: Int, at: Int, chosen: Int) {
+            screens[screens.size - 1] = { timetableScreen(index, way, at, chosen) }
+            draw()
+        }
+
+        val line = net.lines[index]
+        val directions = board.directions(index)
+        val direction = directions[way]
+        val stops = net.stopsOf(direction.main)
+        val groups = board.week(direction.patterns, stops[at])
+        val group = groups.first { chosen in it.first..it.last }
+        val time = now()
+
+        val list = ui.column()
+        list.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ui.chip(line))
+            addView(ui.text(line.title, 15f, ui.ink, bold = true).apply { setPadding(ui.dp(8), 0, 0, 0) })
+        })
+        if (directions.size > 1) directions.forEachIndexed { i, d ->
+            list.addView(ui.choice(getString(R.string.towards, d.towards), i == way) { change(i, 0, chosen) }, ui.spaced(if (i == 0) 8 else 4))
+        }
+        list.addView(ui.field(getString(R.string.from_stop), net.stopName[stops[at]], labelWidth = 72) {
+            val names = stops.dropLast(1).map { net.stopName[it] }.toTypedArray()
+            AlertDialog.Builder(this).setTitle(R.string.from_stop)
+                .setSingleChoiceItems(names, at) { d, i -> d.dismiss(); change(way, i, chosen) }.show()
+        }, ui.spaced(8))
+        list.addView(LinearLayout(this).apply {
+            groups.forEachIndexed { i, g ->
+                addView(ui.choice(days(g), g === group) { change(way, at, g.first) }.apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = ui.dp(4) })
+            }
+        }, ui.spaced(8))
+        if (approximate(line, time.toLocalDate())) list.addView(ui.notice(getString(R.string.line_approximate)), ui.spaced(8))
+
+        if (group.times.isEmpty()) list.addView(ui.text(getString(R.string.no_service), 15f, ui.ink), ui.spaced(12))
+        val today = time.dayOfWeek.value - 1 in group.first..group.last
+        group.times.groupBy { it / 3600 }.forEach { (hour, times) ->
+            val color = if (today && hour == time.hour) ui.accent else ui.ink
+            list.addView(LinearLayout(this).apply {
+                val label = if (hour < 24) "%02d".format(hour) else getString(R.string.after_midnight, hour - 24)
+                addView(ui.text(label, 16f, color, bold = true), LinearLayout.LayoutParams(ui.dp(60), WRAP_CONTENT))
+                addView(ui.text(times.joinToString("   ") { "%02d".format(it / 60 % 60) }, 16f, color),
+                    LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            }, ui.spaced(10))
+        }
+        if (group.times.isNotEmpty()) list.addView(ui.text(getString(R.string.timetable_note), 13f, ui.muted), ui.spaced(16))
+        show(ui.scroll(list))
+    }
+
+    private fun days(g: Board.DayGroup): String {
+        fun name(d: Int, style: TextStyle) = DayOfWeek.of(d + 1).getDisplayName(style, java.util.Locale.UK)
+        return when {
+            g.first == 0 && g.last == 6 -> getString(R.string.every_day)
+            g.first == 0 && g.last == 4 -> getString(R.string.weekdays)
+            g.first == g.last -> name(g.first, TextStyle.FULL)
+            else -> getString(R.string.days, name(g.first, TextStyle.SHORT), name(g.last, TextStyle.SHORT))
+        }
+    }
+
+    // ------------------------------------------------------------ settings
+
+    private fun settingsScreen() {
+        settingsOpen = true
+        map.tracks = emptyList()
+        map.markers = emptyList()
+        val list = ui.column()
+        fun heading(text: Int, top: Int) = list.addView(ui.text(getString(text), 18f, ui.ink, bold = true), ui.spaced(top))
+        fun body(text: String) = list.addView(ui.text(text, 14f, ui.muted), ui.spaced(4))
+        fun day(d: Int) = LocalDate.of(d / 10000, d / 100 % 100, d % 100).format(DAY)
+
+        heading(R.string.offline_map, 0)
+        body(getString(R.string.offline_about, OfflineMap.DOWNLOAD_MB))
+        if (offline.installed) {
+            val date = offline.date()
+            val state = if (date == null) getString(R.string.offline_broken) else getString(R.string.offline_ready, offline.sizeMb, date.format(DAY))
+            list.addView(ui.text(state, 14f, ui.ink), ui.spaced(8))
+        }
+        if (offline.failed) list.addView(ui.notice(getString(R.string.download_failed)), ui.spaced(8))
+        val progress = offline.progress
+        if (progress != null) {
+            list.addView(ui.text(getString(R.string.downloading, progress), 15f, ui.accent, bold = true), ui.spaced(8))
+            body(getString(R.string.downloading_hint))
+        } else {
+            list.addView(LinearLayout(this).apply {
+                addView(ui.button(getString(if (offline.installed) R.string.update_map else R.string.download)) { offline.download() })
+                if (offline.installed) addView(ui.button(getString(R.string.delete)) { offline.delete() },
+                    LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = ui.dp(8) })
+            }, ui.spaced(8))
+        }
+
+        heading(R.string.timetable_title, 24)
+        body(getString(R.string.timetable_built, day(net.built), day(net.lines.first { it.mode == Mode.BUS }.validUntil)))
+        heading(R.string.about_title, 24)
+        body(getString(R.string.about))
+        show(ui.scroll(list))
+    }
+
+    /** Asks once, on the first start, whether to download the map. */
+    private fun offerMap() {
+        val memory = getPreferences(MODE_PRIVATE)
+        if (memory.getBoolean(MAP_OFFERED, false) || offline.installed || offline.progress != null) return
+        AlertDialog.Builder(this).setTitle(R.string.offline_ask)
+            .setMessage(getString(R.string.offline_about, OfflineMap.DOWNLOAD_MB) + "\n\n" + getString(R.string.offline_later))
+            .setPositiveButton(R.string.download) { _, _ ->
+                offline.download()
+                openTab(2)
+            }
+            .setNegativeButton(R.string.not_now, null)
+            .setOnDismissListener { memory.edit().putBoolean(MAP_OFFERED, true).apply() }
+            .show()
     }
 
     // ------------------------------------------------------------ live buses
@@ -661,8 +850,10 @@ class MainActivity : Activity() {
         return if (s < 60) getString(R.string.seconds_ago, s) else getString(R.string.minutes_ago, s / 60)
     }
 
-    private fun busMarker(line: String, b: Bus) = MapView.Marker(b.point, ui.live, line) {
-        ui.toast(getString(R.string.bus_info, line, b.door, b.towards, ago(b)))
+    private val busIcon by lazy { ui.markerIcon(Mode.BUS) }
+
+    private fun busMarker(line: String, towards: String, b: Bus) = MapView.Marker(b.point, ui.live, line, icon = busIcon) {
+        ui.toast(getString(R.string.bus_info, line, towards, ago(b)))
     }
 
     /** Ask IETT where a line's buses are. The answer is dropped if the screen has changed since. */
@@ -690,6 +881,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        const val MAP_OFFERED = "map offered"
         const val LIGHT_STATUS = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
         val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", java.util.Locale.UK)
         val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK)

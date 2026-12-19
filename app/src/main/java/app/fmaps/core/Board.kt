@@ -30,6 +30,28 @@ class Board(private val net: Network) {
         return found.take(count)
     }
 
+    /** Days that share one timetable: 0 is Monday. [times] are seconds after midnight and may pass 24 hours. */
+    class DayGroup(val first: Int, val last: Int, val times: List<Int>)
+
+    /** All departures from a stop for the whole week, with neighbouring days that are the same joined. */
+    fun week(patterns: List<Int>, stop: Int): List<DayGroup> {
+        val days = List(7) { sortedSetOf<Int>() }
+        for (p in patterns) for (at in net.stopsFrom[p] until net.stopsFrom[p + 1] - 1) {
+            if (net.patternStops[at] != stop) continue
+            for (t in net.tripsFrom[p] until net.tripsFrom[p + 1]) {
+                val leaves = net.time(t, at) / 60 * 60
+                for (d in 0..6) if (net.tripDays[t].toInt() shr d and 1 == 1) days[d] += leaves
+            }
+        }
+        val groups = ArrayList<DayGroup>()
+        days.forEachIndexed { d, times ->
+            val before = groups.lastOrNull()
+            if (before != null && before.times == times.toList()) groups[groups.size - 1] = DayGroup(before.first, d, before.times)
+            else groups += DayGroup(d, d, times.toList())
+        }
+        return groups
+    }
+
     /** Other lines that also go from the first stop of a ride to its last one. */
     fun alternatives(ride: Ride): List<String> =
         net.linesBetween(net.patternStops[ride.board], net.patternStops[ride.alight])

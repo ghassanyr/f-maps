@@ -4,6 +4,7 @@
     <string name="map">Map</string>
     <string name="tab_route">Route</string>
     <string name="tab_lines">Lines</string>
+    <string name="tab_settings">Settings</string>
     <string name="loading">Loading timetable…</string>
     <string name="load_failed">The timetable could not be read (%1$s). Rebuild it and install the app again.</string>
 
@@ -19,12 +20,18 @@
     <string name="no_route">No route found. Try another time, or a place closer to a stop.</string>
     <string name="expired">The bus timetable ended on %1$s. Bus times are approximate until you update it.</string>
 
-    <string name="search_from">Start from which stop?</string>
-    <string name="search_to">Go to which stop?</string>
+    <string name="search_from">Start from where?</string>
+    <string name="search_to">Go where?</string>
     <string name="my_location">My location</string>
     <string name="my_location_hint">Use this phone’s position</string>
-    <string name="map_hint">Type a stop, station or pier. Or go back and press and hold on the map.</string>
-    <string name="no_stop">No stop with that name.</string>
+    <string name="map_hint">Type a stop, street, hospital, shop or other place. You can add the district, such as “Atatürk Caddesi Kadıköy”. Or go back and press and hold on the map.</string>
+    <string name="no_stop">Nothing on this phone has that name.</string>
+    <string name="search_online">Search online</string>
+    <string name="search_online_hint">Sends what you typed to photon.komoot.io, a free OpenStreetMap search.</string>
+    <string name="searching_online">Searching online…</string>
+    <string name="online_none">Nothing found online either. Try another spelling.</string>
+    <string name="online_failed">The online search is not available right now. Try again shortly.</string>
+    <string name="found_online">Found online</string>
     <string name="point_on_map">Point on map</string>
     <string name="start_here">Start from here</string>
     <string name="go_here">Go here</string>
@@ -63,14 +70,14 @@
     <string name="live_loading">Looking for live buses…</string>
     <string name="live_failed">Live positions are not available right now. Trying again shortly.</string>
     <string name="live_none">Live: no bus is on its way to this stop yet</string>
-    <string name="live_here">Live: bus %1$s is at this stop (%2$s)</string>
+    <string name="live_here">Live: %1$s is at this stop (%2$s)</string>
     <plurals name="live_away">
-        <item quantity="one">Live: bus %2$s is %1$d stop away (%3$s)</item>
-        <item quantity="other">Live: bus %2$s is %1$d stops away (%3$s)</item>
+        <item quantity="one">Live: %2$s is %1$d stop away (%3$s)</item>
+        <item quantity="other">Live: %2$s is %1$d stops away (%3$s)</item>
     </plurals>
     <string name="seconds_ago">%1$d s ago</string>
     <string name="minutes_ago">%1$d min ago</string>
-    <string name="bus_info">%1$s · bus %2$s towards %3$s · %4$s</string>
+    <string name="bus_info">%1$s towards %2$s · %3$s</string>
 
     <string name="search_line">Line number or place</string>
     <string name="lines_hint">Search for a line such as 500T, M2 or Marmaray to see its stops, times and live buses.</string>
@@ -80,7 +87,37 @@
         <item quantity="one">%1$d bus live · updated %2$s</item>
         <item quantity="other">%1$d buses live · newest %2$s</item>
     </plurals>
-    <string name="bus_here">Here now: %1$s</string>
+    <plurals name="bus_here">
+        <item quantity="one">%1$d bus here now</item>
+        <item quantity="other">%1$d buses here now</item>
+    </plurals>
+
+    <string name="timetables">Timetables</string>
+    <string name="from_stop">From stop</string>
+    <string name="every_day">Every day</string>
+    <string name="weekdays">Weekdays</string>
+    <string name="days">%1$s to %2$s</string>
+    <string name="no_service">No departures on these days.</string>
+    <string name="timetable_note">Hours on the left, minutes on the right. Hours marked +1 are after midnight.</string>
+    <string name="after_midnight">%1$02d +1</string>
+
+    <string name="offline_map">Offline map</string>
+    <string name="offline_about">A sharper map that works without internet. It covers central Istanbul, about Avcılar to Kurtköy; other areas keep using the online map. %1$d MB to download.</string>
+    <string name="offline_ask">Download the offline map?</string>
+    <string name="offline_later">You can also do this later in Settings.</string>
+    <string name="download">Download</string>
+    <string name="not_now">Not now</string>
+    <string name="downloading">Downloading… %1$d%%</string>
+    <string name="downloading_hint">Keep the app open until it is done.</string>
+    <string name="download_failed">The download did not finish. Check your connection and try again.</string>
+    <string name="offline_ready">On this phone: %1$d MB, map from %2$s.</string>
+    <string name="offline_broken">The map on this phone cannot be read. Download it again.</string>
+    <string name="update_map">Download the latest</string>
+    <string name="delete">Delete</string>
+    <string name="timetable_title">Timetable</string>
+    <string name="timetable_built">Built on %1$s. Bus times are valid until %2$s.</string>
+    <string name="about_title">Sources</string>
+    <string name="about">Buses and live positions: İETT, İBB Açık Veri. Metro: Metro İstanbul. Marmaray and M11: TCDD. Ferries: Şehir Hatları, Turyol, Dentur.\n\nMap and places: © OpenStreetMap contributors (ODbL). Offline map: BBBike, drawn with Mapsforge (LGPL 3). Online search: Photon by komoot. Icons: Material Icons (Apache 2.0).</string>
     <string name="no_live_line">This line does not publish live positions.</string>
     <string name="line_approximate">Times for this line are approximate.</string>
     <string name="last_stop">No more departures</string>

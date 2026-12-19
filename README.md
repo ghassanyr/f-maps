@@ -37,7 +37,8 @@ Needs Python 3, no packages, and an internet connection in Turkey.
 ```
 
 Then install again. To rebuild only the timetable, run `python tools/build.py`; without `--refresh`
-it reuses earlier downloads from `tools/cache`.
+it reuses earlier downloads from `tools/cache`. The same script also renews the list of places and the
+shape of the sea; for those alone, run `python tools/places.py` or `python tools/sea.py`.
 
 Do this when IBB publishes a new bus timetable (the current one ends on 31 December 2026), when the
 ferries change season, and when a line opens or closes.
@@ -54,6 +55,8 @@ departure times openly. Change them there when TCDD announces new ones.
 |---|---|
 | `tools/` | The timetable builder: one file per source, `model.py` for the file format |
 | `app/src/main/assets/network.bin` | The built timetable |
+| `app/src/main/assets/places.bin` | Streets, hospitals, shops and other places for the search box |
+| `app/src/main/assets/sea.bin` | The shape of the sea, which the offline map lacks |
 | `app/src/main/java/app/fmaps/core/` | Timetable reader, route search, live bus reader. No Android code |
 | `app/src/main/java/app/fmaps/` | Screens and map |
 | `app/src/test/` | Tests, including real journeys on the built timetable |
@@ -61,4 +64,5 @@ departure times openly. Change them there when TCDD announces new ones.
 ## Data
 
 Bus, metro and live data: İBB Açık Veri and Metro İstanbul. Ferry times: Şehir Hatları, Turyol,
-Dentur. Map: © OpenStreetMap contributors.
+Dentur. Map and places: © OpenStreetMap contributors. Offline map: BBBike, drawn with Mapsforge (LGPL 3).
+Online place search: Photon by komoot. Icons: Material Icons (Apache 2.0).

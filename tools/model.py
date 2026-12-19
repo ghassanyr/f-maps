@@ -3,6 +3,8 @@ import math
 import struct
 from dataclasses import dataclass, field
 
+from names import tidy
+
 BUS, METRO, RAIL, FERRY = range(4)
 MODE_NAMES = ["bus", "metro", "rail", "ferry"]
 
@@ -122,15 +124,15 @@ def write(network, path, built):
 
     put("I", len(network.stops))
     for s in network.stops:
-        put("IIIiiB", text(s.code), text(s.name), text(s.note), round(s.lat * 1e6), round(s.lon * 1e6), s.mode)
+        put("IIIiiB", text(s.code), text(tidy(s.name)), text(tidy(s.note)), round(s.lat * 1e6), round(s.lon * 1e6), s.mode)
     put("I", len(network.lines))
     for n in network.lines:
-        put("IIIBBI", text(n.name), text(n.title), text(n.operator), n.mode, n.approximate, n.valid_until)
+        put("IIIBBI", text(n.name), text(tidy(n.title)), text(n.operator), n.mode, n.approximate, n.valid_until)
     patterns = [(i, p) for i, n in enumerate(network.lines) for p in n.patterns]
     put("I", len(patterns))
     for i, p in patterns:
         trips = sorted(p.trips)
-        put("HIIHH", i, text(p.code), text(p.headsign), len(p.stops), len(trips))
+        put("HIIHH", i, text(p.code), text(tidy(p.headsign)), len(p.stops), len(trips))
         put(f"{len(p.stops)}H", *p.stops)
         put(f"{len(p.stops)}H", *(round(f * 65535) for f in p.fractions))
         put(f"{len(trips)}H", *(t[0] for t in trips))

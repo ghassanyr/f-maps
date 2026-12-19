@@ -1,0 +1,240 @@
+package app.fmaps
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.os.Handler
+import android.os.Looper
+import org.mapsforge.core.model.Tile
+import org.mapsforge.map.android.graphics.AndroidGraphicFactory
+import org.mapsforge.map.layer.labels.MapDataStoreLabelStore
+import org.mapsforge.map.layer.renderer.DatabaseRenderer
+import org.mapsforge.map.layer.renderer.RendererJob
+import org.mapsforge.map.model.DisplayModel
+import org.mapsforge.map.reader.MapFile
+import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
+import org.mapsforge.map.rendertheme.rule.RenderThemeFuture
+import java.io.File
+import java.io.FilterInputStream
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.DigestInputStream
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.zip.ZipInputStream
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.tan
+
+/** The map of central Istanbul that can be kept on the phone: its download, and drawing tiles from it. */
+class OfflineMap private constructor(private val context: Context) {
+    private val file = File(context.filesDir, "istanbul.map")
+    private val main = Handler(Looper.getMainLooper())
+    private val lock = Any()
+    private var source: Source? = null
+
+    /** Called on the main thread when the map or the download changes. */
+    var onChange: ((mapChanged: Boolean) -> Unit)? = null
+
+    /** Percent done, or null when nothing is being downloaded. */
+    @Volatile var progress: Int? = null
+        private set
+    var failed = false
+        private set
+
+    val installed get() = file.exists()
+    val sizeMb get() = file.length() / 1_000_000
+
+    /** When OpenStreetMap's data was taken for this map, or null if the map cannot be read. */
+    fun date(): LocalDate? = synchronized(lock) { open() }?.let {
+        Instant.ofEpochMilli(it.map.mapFileInfo.mapDate).atZone(ZoneId.of("Europe/Istanbul")).toLocalDate()
+    }
+
+    fun download() {
+        if (progress != null) return
+        progress = 0
+        failed = false
+        onChange?.invoke(false)
+        Thread {
+            val part = File(context.filesDir, "istanbul.part")
+            val result = runCatching {
+                fetch(part)
+                MapFile(part).close() // refuses a file that is not a map
+                synchronized(lock) {
+                    close()
+                    check(part.renameTo(file)) { "could not save the map" }
+                }
+            }
+            part.delete()
+            main.post {
+                progress = null
+                failed = result.isFailure
+                onChange?.invoke(result.isSuccess)
+            }
+        }.start()
+    }
+
+    fun delete() {
+        synchronized(lock) {
+            close()
+            file.delete()
+        }
+        failed = false
+        onChange?.invoke(true)
+    }
+
+    /** Unpacks the map while it comes in, and compares it with the checksum that comes before it. */
+    private fun fetch(part: File) {
+        val c = URL(ADDRESS).openConnection() as HttpURLConnection
+        c.setRequestProperty("User-Agent", USER_AGENT)
+        c.connectTimeout = 15_000
+        c.readTimeout = 30_000
+        try {
+            check(c.responseCode == 200) { "HTTP ${c.responseCode}" }
+            val total = c.contentLengthLong
+            val zip = ZipInputStream(Counted(c.inputStream) { done -> if (total > 0) report((done * 100 / total).toInt()) })
+            var expected = ""
+            while (true) {
+                val entry = zip.nextEntry ?: error("no map in the download")
+                if (entry.name.endsWith("CHECKSUM.txt")) expected = zip.readBytes().decodeToString()
+                if (!entry.name.endsWith(".map")) continue
+                val sum = MessageDigest.getInstance("MD5")
+                part.outputStream().use { DigestInputStream(zip, sum).copyTo(it) }
+                val found = sum.digest().joinToString("") { "%02x".format(it) }
+                check(expected.isEmpty() || found in expected.lowercase()) { "the download is damaged" }
+                return
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun report(percent: Int) {
+        if (percent == progress) return
+        progress = percent
+        main.post { if (progress != null) onChange?.invoke(false) }
+    }
+
+    private class Counted(input: InputStream, val report: (Long) -> Unit) : FilterInputStream(input) {
+        private var done = 0L
+        override fun read(): Int = super.read().also { if (it >= 0) report(++done) }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also {
+            if (it > 0) {
+                done += it
+                report(done)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ drawing
+
+    private class Source(val map: MapFile, val renderer: DatabaseRenderer, val theme: RenderThemeFuture, val display: DisplayModel)
+
+    private fun open(): Source? {
+        source?.let { return it }
+        if (!file.exists()) return null
+        return runCatching {
+            AndroidGraphicFactory.createInstance(context)
+            val density = context.resources.displayMetrics.density
+            DisplayModel.setDeviceScaleFactor(density)
+            val display = DisplayModel().apply { setFixedTileSize((256 * density / 16).toInt() * 16) }
+            val factory = AndroidGraphicFactory.INSTANCE
+            val map = MapFile(file)
+            val theme = RenderThemeFuture(factory, MapsforgeThemes.DEFAULT, display).apply { run() }
+            val labels = MapDataStoreLabelStore(map, theme, 1f, display, factory)
+            Source(map, DatabaseRenderer(map, factory, null, labels, true, false, null), theme, display)
+        }.getOrNull().also { source = it }
+    }
+
+    private fun close() {
+        source?.map?.close()
+        source = null
+    }
+
+    /** Draws one tile. With [whole], only if the map covers all of it; otherwise if it covers any of it. */
+    fun tile(z: Int, x: Int, y: Int, whole: Boolean): Bitmap? = synchronized(lock) {
+        val s = open() ?: return null
+        val tile = Tile(x, y, z.toByte(), s.display.tileSize)
+        val area = s.map.boundingBox()
+        val box = tile.boundingBox
+        val inside = box.minLatitude >= area.minLatitude && box.maxLatitude <= area.maxLatitude &&
+            box.minLongitude >= area.minLongitude && box.maxLongitude <= area.maxLongitude
+        // Seen from further away, the online map is easier to read, and there are few such tiles.
+        if (if (whole) !inside || z < 14 else !box.intersects(area)) return null
+        val drawn = s.renderer.executeJob(RendererJob(tile, s.map, s.theme, s.display, 1f, true, false)) ?: return null
+        val size = s.display.tileSize
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
+        Canvas(out).apply {
+            drawColor(LAND)
+            drawPath(sea.over(z, x, y, size), seaPaint)
+            drawBitmap(AndroidGraphicFactory.getBitmap(drawn), 0f, 0f, null)
+        }
+        drawn.decrementRefCount() // lets the library use its picture again
+        out
+    }
+
+    private val sea by lazy { Sea(context.assets.open("sea.bin").use { it.readBytes() }) }
+    private val seaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SEA }
+
+    /** The outlines written by tools/sea.py: the map itself has coastlines, but no water between them. */
+    private class Sea(data: ByteArray) {
+        /** x and y in turn, from 0 to 1 across the whole web map. */
+        private val rings: List<DoubleArray>
+
+        init {
+            val b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+            require(b.int == 0x41455346 && b.int == 1) { "not a sea file" }
+            val count = b.int
+            val south = b.double
+            val west = b.double
+            val north = b.double
+            val east = b.double
+            fun part() = (b.short.toInt() and 0xFFFF) / 65535.0
+            rings = List(count) {
+                val ring = DoubleArray(b.int * 2)
+                for (i in ring.indices step 2) {
+                    val lat = (south + part() * (north - south)) * PI / 180
+                    ring[i] = (west + part() * (east - west) + 180) / 360
+                    ring[i + 1] = (1 - ln(tan(lat) + 1 / cos(lat)) / PI) / 2
+                }
+                ring
+            }
+        }
+
+        fun over(z: Int, x: Int, y: Int, size: Int) = Path().apply {
+            fillType = Path.FillType.EVEN_ODD
+            val scale = (1 shl z).toDouble()
+            for (r in rings) {
+                for (i in r.indices step 2) {
+                    val px = ((r[i] * scale - x) * size).toFloat()
+                    val py = ((r[i + 1] * scale - y) * size).toFloat()
+                    if (i == 0) moveTo(px, py) else lineTo(px, py)
+                }
+                close()
+            }
+        }
+    }
+
+    companion object {
+        private val LAND = Color.rgb(0xF8, 0xF8, 0xF8)
+        private val SEA = Color.rgb(0xB3, 0xDD, 0xFF) // the colour of lakes in the map's own style
+        const val DOWNLOAD_MB = 26
+        const val USER_AGENT = "f-maps/1.0 (personal Android app)"
+        private const val ADDRESS = "https://download.bbbike.org/osm/bbbike/Istanbul/Istanbul.osm.mapsforge-osm.zip"
+
+        @Volatile private var only: OfflineMap? = null
+
+        /** One for the whole app, so that a download survives when the screen is rebuilt. */
+        fun get(context: Context): OfflineMap =
+            only ?: synchronized(this) { only ?: OfflineMap(context.applicationContext).also { only = it } }
+    }
+}

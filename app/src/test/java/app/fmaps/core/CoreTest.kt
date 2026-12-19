@@ -216,6 +216,48 @@ class RealNetworkTest {
         plan("Taksim", "Kadıköy", at(2, 0), LocalDate.of(2026, 12, 20))
     }
 
+    private val places by lazy { Places(File("src/main/assets/places.bin").readBytes()) }
+
+    @Test fun placesAreFoundByNameAndDistrict() {
+        fun near(query: String, lat: Double, lon: Double) {
+            val began = System.nanoTime()
+            val found = places.find(query)
+            println("PLACE $query (${(System.nanoTime() - began) / 1_000_000} ms): " + found.take(3).map { "${it.name}, ${it.kind}, ${it.district}" })
+            assertTrue("$query: ${found.firstOrNull()?.name}", found.first().point.metresTo(Point(lat, lon)) < 700)
+        }
+        assertTrue(places.size > 100_000)
+        near("galata kulesi", 41.0256, 28.9742)
+        near("Zorlu Center", 41.0675, 29.0169)
+        assertEquals("Acıbadem Maslak Hastanesi", places.find("acibadem maslak hast").first().name)
+        near("sultanahmet camii", 41.0054, 28.9768)
+        near("blue mosque", 41.0054, 28.9768)
+        places.find("bahariye cad kadikoy").first().let { assertEquals("Bahariye Caddesi, Kadıköy", "${it.name}, ${it.district}") }
+        assertTrue(places.find("a").isEmpty() && places.find("qqqqq").isEmpty())
+    }
+
+    @Test fun namesAreNotInCapitals() {
+        val shouting = net.stopName.filter { n -> n.length > 8 && n.none { it.isLowerCase() } }.distinct()
+        assertTrue(shouting.toString(), shouting.size < 20)
+        assertTrue("Kadıköy" in net.stopName && "Beşiktaş" in net.stopName)
+        assertTrue(net.stopName.none { '\u0307' in it }) // the dot that a careless lowering of the Turkish capital I leaves
+    }
+
+    @Test fun aWeekOfDepartures() {
+        val board = Board(net)
+        for (name in listOf("500T", "14R", "M5", "Marmaray")) {
+            // IETT also runs a weekend bus called M5.
+            val way = board.directions(net.lines.indexOfLast { it.name == name })[0]
+            val stop = net.stopsOf(way.main)[0]
+            val week = board.week(way.patterns, stop)
+            println("WEEK $name " + week.map { "${it.first}-${it.last}: ${it.times.size}" })
+            assertTrue(week.all { it.times.size > 50 })
+            assertEquals((0..6).toList(), week.flatMap { it.first..it.last })
+            // The same times as the next departures on the line screen.
+            val next = board.next(way.patterns, stop, monday, at(12, 0), 3).map { it / 60 }
+            assertEquals(next, week[0].times.filter { it >= at(12, 0) }.take(3).map { it / 60 })
+        }
+    }
+
     @Test fun searchWorksWithoutTurkishLetters() {
         assertEquals("500T", net.lines[search.lines("500t").first()].name)
         assertEquals("M11", net.lines[search.lines("m11").first()].name)

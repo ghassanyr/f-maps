@@ -122,7 +122,8 @@ def load(network, report):
                 lines[name] = Line(name, title, BUS, "İETT", False, valid_until)
                 network.lines.append(lines[name])
             index = [network.stop(("bus", s), *stops[s]) for s in ids]
-            patterns[key] = Pattern(r["route_code"], t["trip_headsign"].strip(), index, spread(network, index))
+            headsign = t["trip_headsign"].strip() or network.stops[index[-1]].name  # some are empty
+            patterns[key] = Pattern(r["route_code"], headsign, index, spread(network, index))
             lines[name].patterns.append(patterns[key])
         patterns[key].trips.append((start, end - start, DAYS[t["service_id"]]))
     report(f"IETT buses: {len(lines)} lines, {len(sequence) - skipped} trips, {skipped} trips skipped, "

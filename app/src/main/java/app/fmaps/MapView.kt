@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.util.LruCache
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -38,7 +39,7 @@ import kotlin.math.tan
 /** A small OpenStreetMap view: draggable tiles with lines and markers on top. */
 class MapView(context: Context) : View(context) {
     class Track(val points: List<Point>, val color: Int, val dashed: Boolean = false)
-    class Marker(val point: Point, val color: Int, val label: String = "", val small: Boolean = false, val onTap: (() -> Unit)? = null)
+    class Marker(val point: Point, val color: Int, val label: String = "", val small: Boolean = false, val icon: Drawable? = null, val onTap: (() -> Unit)? = null)
 
     var tracks: List<Track> = emptyList()
         set(v) { field = v; invalidate() }
@@ -51,7 +52,7 @@ class MapView(context: Context) : View(context) {
     var onLongPress: ((Point) -> Unit)? = null
 
     private val density = resources.displayMetrics.density
-    private val tiles = Tiles(File(context.cacheDir, "tiles")) { postInvalidate() }
+    private val tiles = Tiles(File(context.cacheDir, "tiles"), OfflineMap.get(context)) { postInvalidate() }
 
     // The centre in world units (0 to 1 across the whole web map) and the zoom level.
     private var cx = 0.0
@@ -82,6 +83,12 @@ class MapView(context: Context) : View(context) {
     init {
         centre(Point(41.02, 29.0), 11.0)
         contentDescription = context.getString(R.string.map)
+    }
+
+    /** Draw everything again, for example after the offline map was added. */
+    fun reload() {
+        tiles.clear()
+        invalidate()
     }
 
     private fun worldPx() = 256.0 * density * 2.0.pow(zoom)
@@ -283,7 +290,8 @@ class MapView(context: Context) : View(context) {
             canvas.drawCircle(x, y, r - 0.5f * density, fill)
             return
         }
-        val half = text.measureText(m.label) / 2 + 7 * density
+        val room = if (m.icon == null) 0f else 16 * density
+        val half = (text.measureText(m.label) + room) / 2 + 7 * density
         target.set(x - half, y - 11 * density, x + half, y + 11 * density)
         fill.color = Color.WHITE
         canvas.drawRoundRect(target, 11 * density, 11 * density, fill)
@@ -291,7 +299,13 @@ class MapView(context: Context) : View(context) {
         fill.color = m.color
         canvas.drawRoundRect(target, 10 * density, 10 * density, fill)
         text.color = Color.WHITE
-        canvas.drawText(m.label, x - half + 7 * density, y + 4.3f * density, text)
+        m.icon?.run {
+            val left = (x - half + 6 * density).toInt()
+            val size = (14 * density).toInt()
+            setBounds(left, (y - size / 2f).toInt(), left + size, (y - size / 2f).toInt() + size)
+            draw(canvas)
+        }
+        canvas.drawText(m.label, x - half + room + 7 * density, y + 4.3f * density, text)
     }
 
     private val credit = "© OpenStreetMap contributors"
@@ -313,13 +327,14 @@ class MapView(context: Context) : View(context) {
     }
 }
 
-/** Tiles from memory, then disk, then openstreetmap.org. */
-private class Tiles(private val folder: File, private val onLoaded: () -> Unit) {
+/** Tiles from memory, then the offline map, then disk, then openstreetmap.org. */
+private class Tiles(private val folder: File, private val offline: OfflineMap, private val onLoaded: () -> Unit) {
     private val memory = object : LruCache<Long, Bitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: Long, value: Bitmap) = value.byteCount
     }
     private val asked = HashSet<Long>()
     private val failed = HashMap<Long, Long>()
+    @Volatile private var generation = 0
 
     // Newest request first, so that the part of the map on screen now comes before what was passed.
     private val queue = object : LinkedBlockingDeque<Runnable>() {
@@ -329,6 +344,12 @@ private class Tiles(private val folder: File, private val onLoaded: () -> Unit) 
 
     init {
         workers.execute(::prune)
+    }
+
+    fun clear() {
+        generation++
+        memory.evictAll()
+        synchronized(asked) { failed.clear() }
     }
 
     fun get(z: Int, x: Int, y: Int, load: Boolean): Bitmap? {
@@ -341,8 +362,9 @@ private class Tiles(private val folder: File, private val onLoaded: () -> Unit) 
             if (!asked.add(key)) return null
         }
         workers.execute {
+            val asOf = generation
             val bitmap = runCatching { fetch(z, x, y) }.getOrNull()
-            if (bitmap != null) memory.put(key, bitmap)
+            if (bitmap != null && asOf == generation) memory.put(key, bitmap)
             synchronized(asked) {
                 asked -= key
                 if (bitmap == null) failed[key] = System.currentTimeMillis() + 15_000 else failed -= key
@@ -352,13 +374,16 @@ private class Tiles(private val folder: File, private val onLoaded: () -> Unit) 
         return null
     }
 
-    private fun fetch(z: Int, x: Int, y: Int): Bitmap? {
+    private fun fetch(z: Int, x: Int, y: Int): Bitmap? =
+        offline.tile(z, x, y, whole = true) ?: online(z, x, y) ?: offline.tile(z, x, y, whole = false)
+
+    private fun online(z: Int, x: Int, y: Int): Bitmap? {
         val file = File(folder, "$z-$x-$y.png")
         val fresh = file.exists() && System.currentTimeMillis() - file.lastModified() < TimeUnit.DAYS.toMillis(21)
         if (!fresh) {
             runCatching {
                 val c = URL("https://tile.openstreetmap.org/$z/$x/$y.png").openConnection() as HttpURLConnection
-                c.setRequestProperty("User-Agent", "f-maps/1.0 (personal Android app)")
+                c.setRequestProperty("User-Agent", OfflineMap.USER_AGENT)
                 c.connectTimeout = 10_000
                 c.readTimeout = 15_000
                 try {

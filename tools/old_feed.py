@@ -3,6 +3,7 @@ used where no fresher source works, and everything from it is marked as approxim
 from collections import defaultdict
 
 from bus import minutes, resources, table
+from names import tidy
 from model import EVERY_DAY, FERRY, METRO, RAIL, Line, add_timed_trips
 from web import fetch
 
@@ -55,7 +56,8 @@ def load(network, report, agency, keep=lambda route: True):
             found[trip["route_id"], mode].append((ids, [t + o for o in offsets], days, trip["trip_headsign"].strip()))
     for (route_id, mode), own in found.items():
         route = routes[route_id]
-        line = Line(route["route_short_name"], route["route_long_name"], mode, operator, True, 20241231)
+        name = route["route_short_name"]
+        line = Line(tidy(name) if " " in name else name, route["route_long_name"], mode, operator, True, 20241231)
         add_timed_trips(line, own)
         network.lines.append(line)
     if not found:

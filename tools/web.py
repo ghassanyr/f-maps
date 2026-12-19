@@ -14,8 +14,8 @@ _stats = threading.Lock()
 requests_made = 0
 
 
-def fetch(url, data=None, headers=None, timeout=60, tries=3):
-    """Return the response body as bytes. `data` makes it a POST."""
+def fetch(url, data=None, headers=None, timeout=60, tries=3, accept=None):
+    """Return the response body as bytes. `data` makes it a POST. `accept` may refuse a reply."""
     global requests_made
     key = hashlib.sha256(url.encode() + b"\0" + (data or b"")).hexdigest()[:32]
     path = CACHE / key
@@ -26,6 +26,8 @@ def fetch(url, data=None, headers=None, timeout=60, tries=3):
             req = urllib.request.Request(url, data, {"User-Agent": "Mozilla/5.0", **(headers or {})})
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 body = r.read()
+            if accept and not accept(body):
+                raise OSError("incomplete reply")
             break
         except OSError:
             if attempt == tries - 1:
