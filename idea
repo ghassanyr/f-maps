@@ -1,0 +1,9 @@
+This is a personal project idea for someone that lives in Istanbul and despises current maps apps (google/yandex maps,
+moovit) since they all suck.
+
+Istanbul only. Not car navigation, but public transport. The app should fetch data from public IBB/IETT websites.
+Features wanted: be able to view searched bus's location (can be seen in app otobusum nerede), be able to create a route between 2 points,
+be able to see correct public transport options with the created route (where to get on which bus, where to get off, live location tracking, also considers "aktarma" (turkish) meaning if the route requires more than 1 bus/ferry/metro it should show so.
+
+The app is to be on mobile, android only. Running locally is important; servers can't be used since ibb blocks requests from outside turkey (VPS's).
+techstack to be used is lightest option available. 

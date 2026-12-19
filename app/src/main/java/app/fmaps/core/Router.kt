@@ -1,0 +1,321 @@
+package app.fmaps.core
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.MonthDay
+
+/** Times are seconds after midnight of the day that was asked for. */
+sealed interface Leg {
+    val start: Int
+    val end: Int
+}
+
+/** [from] or [to] is null at the ends of a journey, where the user's own points are. */
+data class Walk(val from: Int?, val to: Int?, val metres: Int, override val start: Int, override val end: Int) : Leg
+
+/** [board] and [alight] are indexes into [Network.patternStops]. */
+data class Ride(
+    val pattern: Int, val trip: Int, val board: Int, val alight: Int,
+    override val start: Int, override val end: Int,
+) : Leg
+
+data class Journey(val legs: List<Leg>) {
+    val start get() = legs.first().start
+    val end get() = legs.last().end
+    val rides get() = legs.filterIsInstance<Ride>()
+    val walkMetres get() = legs.filterIsInstance<Walk>().sumOf { it.metres }
+}
+
+private const val NEVER = Int.MAX_VALUE
+private const val DAY = 86_400
+
+/**
+ * Finds the earliest arrival for each number of vehicles, round by round (the RAPTOR method):
+ * round k extends every stop reached with k - 1 vehicles by one more ride and one walk.
+ * Not safe to use from two threads at once.
+ */
+class Router(private val net: Network) {
+    companion object {
+        const val MAX_RIDES = 5
+        const val CHANGE_SECONDS = 60
+        const val ACCESS_METRES = 1000.0
+        const val WALK_ONLY_METRES = 1500.0
+        const val WALK_DETOUR = 1.3
+        const val WALK_SPEED = 1.15
+
+        fun walkSeconds(straightMetres: Double) = (straightMetres * WALK_DETOUR / WALK_SPEED).toInt()
+
+        /** Holidays with a fixed date run the Sunday timetable. Religious ones move and are not known here. */
+        private val HOLIDAYS = setOf(
+            MonthDay.of(1, 1), MonthDay.of(4, 23), MonthDay.of(5, 1), MonthDay.of(5, 19),
+            MonthDay.of(7, 15), MonthDay.of(8, 30), MonthDay.of(10, 29),
+        )
+
+        fun dayBit(date: LocalDate): Int {
+            val day = if (MonthDay.from(date) in HOLIDAYS) DayOfWeek.SUNDAY else date.dayOfWeek
+            return 1 shl (day.value - 1)
+        }
+    }
+
+    /** The result of [firstTrip]: which trip, and the midnight it counts from. */
+    private var foundTrip = -1
+    private var foundShift = 0
+
+    private val longest = IntArray(net.patternCount) { p ->
+        (net.tripsFrom[p] until net.tripsFrom[p + 1]).maxOfOrNull { net.offset(it, net.stopsFrom[p + 1] - 1) } ?: 0
+    }
+
+    /** First trip of a pattern that leaves position [at] at or after [time]. Returns its departure. */
+    private fun firstTrip(pattern: Int, at: Int, time: Int, days: IntArray): Int {
+        var best = NEVER
+        for (d in 0..2) {
+            val shift = (d - 1) * DAY
+            val end = net.tripsFrom[pattern + 1]
+            // Trips are sorted by start; none that starts before this can still be on its way here.
+            var lo = net.tripsFrom[pattern]
+            var hi = end
+            val earliest = time - shift - longest[pattern]
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (net.tripStart[mid] * 60 < earliest) lo = mid + 1 else hi = mid
+            }
+            while (lo < end && net.tripStart[lo] * 60 + shift < best) {
+                if (net.tripDays[lo].toInt() and days[d] != 0) {
+                    val leaves = net.time(lo, at) + shift
+                    if (leaves >= time && leaves < best) {
+                        best = leaves
+                        foundTrip = lo
+                        foundShift = shift
+                    }
+                }
+                lo++
+            }
+        }
+        return best
+    }
+
+    /** How each stop was reached with a given number of vehicles: by riding, by walking on, or both. */
+    private class Round(n: Int) {
+        val ride = IntArray(n) { NEVER }
+        val walk = IntArray(n) { NEVER }
+        val pattern = IntArray(n)
+        val trip = IntArray(n)
+        val shift = IntArray(n)
+        val board = IntArray(n)
+        val alight = IntArray(n)
+        val walkedFrom = IntArray(n)
+        fun arrival(s: Int) = minOf(ride[s], walk[s])
+    }
+
+    /** One search without the [banned] lines. One journey for each number of vehicles that pays off. */
+    private fun search(from: Point, to: Point, days: IntArray, time: Int, banned: Set<Int>): List<Journey> {
+        val n = net.stopCount
+        val egress = IntArray(n) { -1 }
+        val best = IntArray(n) { NEVER }
+        val rounds = ArrayList<Round>()
+        var round = Round(n)
+        rounds += round
+        var marked = Ints()
+        for (s in 0 until n) {
+            val here = net.stopPoint[s]
+            val toEnd = here.metresTo(to)
+            if (toEnd <= ACCESS_METRES) egress[s] = walkSeconds(toEnd)
+            val toStart = here.metresTo(from)
+            if (toStart <= ACCESS_METRES) {
+                round.walk[s] = time + walkSeconds(toStart)
+                best[s] = round.walk[s]
+                marked.add(s)
+            }
+        }
+
+        var bestEnd = NEVER
+        val journeys = ArrayList<Journey>()
+        val first = IntArray(net.patternCount) { NEVER }
+        val queue = Ints()
+        for (k in 1..MAX_RIDES) {
+            if (marked.size == 0) break
+            queue.clear()
+            for (m in 0 until marked.size) {
+                val s = marked[m]
+                for (c in net.callsFrom[s] until net.callsFrom[s + 1]) {
+                    val p = net.callPattern[c]
+                    if (first[p] == NEVER) queue.add(p)
+                    if (net.calls[c] < first[p]) first[p] = net.calls[c]
+                }
+            }
+            val before = round
+            round = Round(n)
+            rounds += round
+            val slack = if (k == 1) 0 else CHANGE_SECONDS
+            val reached = Ints()
+            for (q in 0 until queue.size) {
+                val p = queue[q]
+                val begin = first[p]
+                first[p] = NEVER
+                if (net.patternLine[p] in banned) continue
+                var trip = -1
+                var shift = 0
+                var board = 0
+                val last = net.stopsFrom[p + 1] - 1
+                for (at in begin..last) {
+                    val s = net.patternStops[at]
+                    var now = NEVER
+                    if (trip >= 0) {
+                        now = net.time(trip, at) + shift
+                        if (now < best[s] && now < bestEnd) {
+                            if (round.ride[s] == NEVER) reached.add(s)
+                            round.ride[s] = now
+                            round.pattern[s] = p
+                            round.trip[s] = trip
+                            round.shift[s] = shift
+                            round.board[s] = board
+                            round.alight[s] = at
+                            best[s] = now
+                        }
+                    }
+                    val ready = before.arrival(s)
+                    if (at < last && ready != NEVER && ready + slack < now &&
+                        firstTrip(p, at, ready + slack, days) < now
+                    ) {
+                        trip = foundTrip
+                        shift = foundShift
+                        board = at
+                    }
+                }
+            }
+
+            var endStop = -1
+            for (r in 0 until reached.size) {
+                val s = reached[r]
+                if (egress[s] >= 0 && round.ride[s] + egress[s] < bestEnd) {
+                    bestEnd = round.ride[s] + egress[s]
+                    endStop = s
+                }
+            }
+            if (endStop >= 0) journeys += rebuild(rounds, k, endStop, from, to, time, days)
+
+            marked = Ints()
+            for (r in 0 until reached.size) marked.add(reached[r])
+            for (r in 0 until reached.size) {
+                val s = reached[r]
+                for (w in net.walksFrom[s] until net.walksFrom[s + 1]) {
+                    val t = net.walkTo[w]
+                    val there = round.ride[s] + net.walkSeconds[w]
+                    if (there < best[t] && there < bestEnd) {
+                        if (round.arrival(t) == NEVER) marked.add(t)
+                        round.walk[t] = there
+                        round.walkedFrom[t] = s
+                        best[t] = there
+                    }
+                }
+            }
+        }
+        return journeys
+    }
+
+    private fun rebuild(
+        rounds: List<Round>, last: Int, endStop: Int, from: Point, to: Point, time: Int, days: IntArray,
+    ): Journey {
+        val rides = ArrayList<Ride>()
+        val changes = ArrayList<Int>() // walking seconds between rides, in reverse
+        var s = endStop
+        for (k in last downTo 1) {
+            val r = rounds[k]
+            val trip = r.trip[s]
+            rides += Ride(
+                r.pattern[s], trip, r.board[s], r.alight[s],
+                net.time(trip, r.board[s]) + r.shift[s], net.time(trip, r.alight[s]) + r.shift[s],
+            )
+            s = net.patternStops[r.board[s]]
+            if (k > 1) {
+                val prior = rounds[k - 1]
+                if (prior.walk[s] < prior.ride[s]) {
+                    changes += prior.walk[s] - prior.ride[prior.walkedFrom[s]]
+                    s = prior.walkedFrom[s]
+                } else {
+                    changes += 0
+                }
+            }
+        }
+        rides.reverse()
+        changes.reverse()
+
+        // Leave as late as possible while still making every connection.
+        for (i in rides.size - 2 downTo 0) {
+            rides[i] = latest(rides[i], rides[i + 1].start - changes[i] - CHANGE_SECONDS, days)
+        }
+
+        val legs = ArrayList<Leg>()
+        val firstStop = net.patternStops[rides[0].board]
+        val access = net.stopPoint[firstStop].metresTo(from)
+        if (access > 25) {
+            val start = maxOf(time, rides[0].start - walkSeconds(access))
+            legs += Walk(null, firstStop, (access * WALK_DETOUR).toInt(), start, start + walkSeconds(access))
+        }
+        rides.forEachIndexed { i, ride ->
+            legs += ride
+            val off = net.patternStops[ride.alight]
+            if (i < rides.size - 1) {
+                val on = net.patternStops[rides[i + 1].board]
+                if (off != on) legs += Walk(off, on, (changes[i] * WALK_SPEED).toInt(), ride.end, ride.end + changes[i])
+            } else {
+                val rest = net.stopPoint[off].metresTo(to)
+                if (rest > 25) legs += Walk(off, null, (rest * WALK_DETOUR).toInt(), ride.end, ride.end + walkSeconds(rest))
+            }
+        }
+        return Journey(legs)
+    }
+
+    private fun latest(ride: Ride, deadline: Int, days: IntArray): Ride {
+        var best = ride
+        for (d in 0..2) {
+            val shift = (d - 1) * DAY
+            for (t in net.tripsFrom[ride.pattern] until net.tripsFrom[ride.pattern + 1]) {
+                if (net.tripDays[t].toInt() and days[d] == 0) continue
+                val start = net.time(t, ride.board) + shift
+                val end = net.time(t, ride.alight) + shift
+                if (start > best.start && end <= deadline) best = ride.copy(trip = t, start = start, end = end)
+            }
+        }
+        return best
+    }
+
+    /** Several sensible journeys, earliest arrival first. */
+    fun plan(from: Point, to: Point, date: LocalDate, time: Int, limit: Int = 6): List<Journey> {
+        val days = intArrayOf(dayBit(date.minusDays(1)), dayBit(date), dayBit(date.plusDays(1)))
+        val found = LinkedHashMap<List<Any>, Journey>()
+        fun keep(j: Journey) {
+            // The same stops with another line is the same journey; the app names the other lines.
+            val key = j.rides.map { net.patternStops[it.board] to net.patternStops[it.alight] }
+            val old = found[key]
+            if (old == null || j.end < old.end) found[key] = j
+        }
+
+        val main = search(from, to, days, time, emptySet())
+        main.forEach(::keep)
+        // Alternatives: what if one ride of the best journeys were not possible? Every line between
+        // its two stops is left out, or the next bus from the same stop would be the only answer.
+        val rides = main.reversed().flatMap { j -> j.rides.map { net.patternStops[it.board] to net.patternStops[it.alight] } }
+        for (lines in rides.distinct().map { (a, b) -> net.linesBetween(a, b) }.distinct().take(4)) {
+            search(from, to, days, time, lines).forEach(::keep)
+        }
+
+        val journeys = ArrayList(found.values)
+        val straight = from.metresTo(to)
+        if (straight <= WALK_ONLY_METRES) {
+            val walk = Walk(null, null, (straight * WALK_DETOUR).toInt(), time, time + walkSeconds(straight))
+            journeys += Journey(listOf(walk))
+        }
+        val soonest = journeys.minOfOrNull { it.end } ?: return emptyList()
+        val tolerable = soonest + maxOf(1200, (soonest - time) / 2)
+        return journeys.filter { j -> j.end <= tolerable && journeys.none { it !== j && beats(it, j) } }
+            .sortedWith(compareBy({ it.end }, { it.rides.size }, { -it.start })).take(limit)
+    }
+
+    /** No worse in any way that matters, and clearly better in one. */
+    private fun beats(a: Journey, b: Journey): Boolean {
+        val noWorse = a.end <= b.end && a.start >= b.start &&
+            a.rides.size <= b.rides.size && a.walkMetres <= b.walkMetres + 100
+        return noWorse && (a.rides.size < b.rides.size || b.end - a.end >= 300 || a.start - b.start >= 300)
+    }
+}

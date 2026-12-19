@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="surface">#10181E</color>
+    <color name="raised">#1C2830</color>
+    <color name="ink">#EAF0F3</color>
+    <color name="muted">#9DB0BB</color>
+    <color name="accent">#6CC5E0</color>
+    <color name="on_accent">#08242E</color>
+    <color name="notice">#4A3B14</color>
+    <color name="live">#FF9A66</color>
+</resources>

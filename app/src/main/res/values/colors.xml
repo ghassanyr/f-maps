@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="surface">#F4F6F7</color>
+    <color name="raised">#FFFFFF</color>
+    <color name="ink">#14212B</color>
+    <color name="muted">#586874</color>
+    <color name="accent">#0A6480</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="notice">#FFF0CC</color>
+    <color name="live">#B4420F</color>
+    <color name="walk_line">#4A5560</color>
+    <color name="on_mode">#FFFFFF</color>
+    <color name="bus">#A8322A</color>
+    <color name="metro">#1F5FA8</color>
+    <color name="rail">#6A4A9C</color>
+    <color name="ferry">#00716A</color>
+    <color name="icon_background">#0A6480</color>
+</resources>

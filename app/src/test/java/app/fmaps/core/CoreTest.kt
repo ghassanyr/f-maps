@@ -1,0 +1,225 @@
+package app.fmaps.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.time.LocalDate
+
+/** Builds a small timetable in the format of tools/model.py. */
+private class Toy {
+    private class P(val line: Int, val stops: List<Int>, val minutes: List<Int>, val starts: List<Pair<Int, Int>>)
+
+    private val strings = ArrayList<String>()
+    private val patterns = ArrayList<P>()
+    val stops = ArrayList<Point>()
+
+    private fun text(s: String): Int {
+        if (s !in strings) strings += s
+        return strings.indexOf(s)
+    }
+
+    fun stop(metresEast: Int): Int {
+        stops += Point(41.0, 29.0 + metresEast / 83_900.0)
+        return stops.size - 1
+    }
+
+    /** [starts] are (minute after midnight, days). */
+    fun line(stops: List<Int>, minutes: List<Int>, vararg starts: Pair<Int, Int>) {
+        patterns += P(patterns.size, stops, minutes, starts.sortedBy { it.first })
+    }
+
+    fun build(): Network {
+        val out = ByteArrayOutputStream()
+        fun put(size: Int, v: Int) =
+            out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array(), 0, size)
+        stops.indices.forEach { text("S$it") }
+        patterns.indices.forEach { text("L$it") }
+        listOf(0x50414D46, 1, 20261219, strings.size).forEach { put(4, it) }
+        strings.forEach { put(2, it.length); out.write(it.toByteArray()) }
+        put(4, stops.size)
+        stops.forEachIndexed { i, s ->
+            repeat(3) { put(4, text("S$i")) }
+            put(4, Math.round(s.lat * 1e6).toInt())
+            put(4, Math.round(s.lon * 1e6).toInt())
+            put(1, 0)
+        }
+        put(4, patterns.size)
+        patterns.indices.forEach { i -> repeat(3) { put(4, text("L$i")) }; put(1, 0); put(1, 0); put(4, 0) }
+        put(4, patterns.size)
+        for (p in patterns) {
+            put(2, p.line)
+            repeat(2) { put(4, text("L${p.line}")) }
+            put(2, p.stops.size)
+            put(2, p.starts.size)
+            p.stops.forEach { put(2, it) }
+            p.minutes.forEach { put(2, Math.round(it * 65535.0 / p.minutes.last()).toInt()) }
+            p.starts.forEach { put(2, it.first) }
+            p.starts.forEach { _ -> put(2, p.minutes.last()) }
+            p.starts.forEach { put(1, it.second) }
+        }
+        val walks = stops.indices.flatMap { a -> stops.indices.filter { it != a }.map { a to it } }
+            .filter { (a, b) -> stops[a].metresTo(stops[b]) <= 400 }
+        put(4, walks.size)
+        (0..stops.size).forEach { i -> put(4, walks.count { it.first < i }) }
+        walks.forEach { put(2, it.second) }
+        walks.forEach { (a, b) -> put(2, Router.walkSeconds(stops[a].metresTo(stops[b]))) }
+        return Network(out.toByteArray())
+    }
+}
+
+private const val ALL = 127
+private val SATURDAY: LocalDate = LocalDate.of(2026, 12, 19)
+private fun at(h: Int, m: Int) = h * 3600 + m * 60
+
+class ToyRouterTest {
+    private val toy = Toy()
+    private fun plan(a: Int, b: Int, time: Int, date: LocalDate = SATURDAY) =
+        Router(toy.build()).plan(toy.stops[a], toy.stops[b], date, time)
+
+    @Test fun directRideWithExactTimes() {
+        val (a, b, c) = listOf(0, 5000, 10000).map(toy::stop)
+        toy.line(listOf(a, b, c), listOf(0, 10, 25), 600 to ALL, 630 to ALL)
+        val j = plan(a, c, at(10, 5)).single()
+        assertEquals(at(10, 30), j.start)
+        assertEquals(at(10, 55), j.end)
+        assertEquals(at(10, 40), plan(a, b, at(10, 5)).single().end)
+    }
+
+    @Test fun changeWithAWalkLeavingAsLateAsPossible() {
+        val (a, b, b2, c) = listOf(0, 8000, 8200, 16000).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 10), 600 to ALL, 610 to ALL, 620 to ALL)
+        toy.line(listOf(b2, c), listOf(0, 10), 640 to ALL)
+        val j = plan(a, c, at(10, 0)).single()
+        assertEquals(listOf(at(10, 20), at(10, 40)), j.rides.map { it.start })
+        assertEquals(at(10, 50), j.end)
+        val walk = j.legs[1] as Walk
+        assertEquals(b, walk.from)
+        assertEquals(b2, walk.to)
+    }
+
+    @Test fun tooShortConnectionIsNotUsed() {
+        val (a, b, c) = listOf(0, 8000, 16000).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 10), 600 to ALL)
+        toy.line(listOf(b, c), listOf(0, 10), 610 to ALL, 640 to ALL)
+        assertEquals(at(10, 50), plan(a, c, at(10, 0)).single().end)
+    }
+
+    @Test fun fasterWithAChangeAndSlowerWithoutAreBothOffered() {
+        val (a, b, c) = listOf(0, 8000, 16000).map(toy::stop)
+        toy.line(listOf(a, c), listOf(0, 60), 600 to ALL)
+        toy.line(listOf(a, b), listOf(0, 10), 600 to ALL)
+        toy.line(listOf(b, c), listOf(0, 30), 620 to ALL)
+        assertEquals(listOf(2, 1), plan(a, c, at(10, 0)).map { it.rides.size })
+    }
+
+    @Test fun anotherLineBetweenTheSameStopsDoesNotHideARealAlternative() {
+        val (a, a2, b) = listOf(0, 600, 8000).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 10), 600 to ALL)
+        toy.line(listOf(a, b), listOf(0, 10), 601 to ALL)
+        toy.line(listOf(a2, b), listOf(0, 10), 615 to ALL)
+        val net = toy.build()
+        val found = Router(net).plan(toy.stops[a], toy.stops[b], SATURDAY, at(10, 0))
+        assertEquals(listOf(a, a2), found.map { net.patternStops[it.rides.single().board] })
+    }
+
+    @Test fun daysOfServiceMidnightAndHolidays() {
+        val (a, b) = listOf(0, 8000).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 10), 1470 to 16, 540 to 64) // 24:30 on Fridays, 09:00 on Sundays
+        assertEquals(at(0, 30), plan(a, b, at(0, 10)).single().start)
+        assertEquals(at(33, 0), plan(a, b, at(23, 0)).single().start)
+        // 1 January 2027 is a Friday, but a holiday.
+        assertEquals(at(9, 0), plan(a, b, at(1, 0), LocalDate.of(2027, 1, 1)).single().start)
+    }
+
+    @Test fun shortTripsAreWalkedAndFarPlacesAreNotFound() {
+        val (a, b) = listOf(0, 900).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 90), 600 to ALL)
+        assertTrue(plan(a, b, at(10, 0)).first().legs.single() is Walk)
+        assertTrue(Router(toy.build()).plan(toy.stops[0], Point(41.5, 28.2), SATURDAY, 0).isEmpty())
+    }
+}
+
+class LiveTest {
+    private val reply = "<x><GetHatOtoKonum_jsonResult>" +
+        """[{"kapino":"C-373","boylam":"29.01229","enlem":"41.07884","hatkodu":"500T","guzergahkodu":"500T_D_D0",""" +
+        """"hatad":"A","yon":"\u015E\u0130FA SONDURAK","son_konum_zamani":"2026-12-19 18:57:54","yakinDurakKodu":"113334"},""" +
+        """{"kapino":"X","boylam":"0","enlem":"0","son_konum_zamani":"2026-12-19 18:57:54"}]""" +
+        "</GetHatOtoKonum_jsonResult></x>"
+
+    @Test fun readsBusesAndDropsThoseWithoutAPosition() {
+        val bus = Live.parse(reply).single()
+        assertEquals("ŞİFA SONDURAK", bus.towards)
+        assertEquals("113334", bus.nearStop)
+        assertEquals(54, bus.seen.second)
+    }
+
+    @Test fun directionsAreComparedByRouteCode() {
+        assertTrue(Live.sameDirection("500T_D_D12", "500T_D_D0"))
+        assertFalse(Live.sameDirection("500T_G_D0", "500T_D_D0"))
+    }
+
+    @Test fun anEmptyListIsFineAndAnErrorPageIsNot() {
+        assertTrue(Live.parse("<GetHatOtoKonum_jsonResult>[]</GetHatOtoKonum_jsonResult>").isEmpty())
+        assertTrue(runCatching { Live.parse("<html>down</html>") }.isFailure)
+    }
+}
+
+/** Runs on the real timetable that ships with the app. */
+class RealNetworkTest {
+    private val net = Network(File("src/main/assets/network.bin").readBytes())
+    private val search = Search(net)
+    private val router = Router(net)
+    private val monday = LocalDate.of(2026, 12, 21)
+
+    private fun clock(s: Int) = "%02d:%02d".format(s / 3600, s / 60 % 60)
+
+    private fun describe(j: Journey) = "${clock(j.start)}-${clock(j.end)} " + j.legs.joinToString(" > ") { l ->
+        when (l) {
+            is Walk -> "walk ${l.metres}m"
+            is Ride -> "${net.line(l.pattern).name} ${net.stopName[net.patternStops[l.board]]} ${clock(l.start)}" +
+                " - ${net.stopName[net.patternStops[l.alight]]} ${clock(l.end)}"
+        }
+    }
+
+    private fun plan(from: String, to: String, time: Int, date: LocalDate = monday): List<Journey> {
+        val a = search.places(from).first()
+        val b = search.places(to).first()
+        val began = System.nanoTime()
+        val found = router.plan(a.point, b.point, date, time)
+        println("ROUTE $from -> $to ${clock(time)} (${(System.nanoTime() - began) / 1_000_000} ms)")
+        found.forEach { println("ROUTE    " + describe(it)) }
+        for (j in found) {
+            j.legs.zipWithNext { x, y -> assertTrue("legs overlap: ${describe(j)}", x.end <= y.start) }
+            assertTrue(j.start >= time)
+            assertTrue("ride goes nowhere", j.rides.all { it.alight > it.board && it.end >= it.start })
+        }
+        return found
+    }
+
+    private fun List<Journey>.uses(test: (Line) -> Boolean) = any { j -> j.rides.any { test(net.line(it.pattern)) } }
+
+    @Test fun realJourneys() {
+        val toTaksim = plan("Kadıköy", "Taksim", at(8, 30))
+        assertTrue(toTaksim.isNotEmpty() && toTaksim.first().end <= at(9, 40))
+        assertTrue(toTaksim.any { it.rides.size > 1 })
+        assertTrue(plan("Kadıköy", "Beşiktaş", at(17, 30)).uses { it.mode == Mode.FERRY })
+        assertTrue(plan("Gebze", "Halkalı", at(10, 0)).uses { it.name == "Marmaray" })
+        assertTrue(plan("Gayrettepe", "İstanbul Havalimanı", at(10, 0)).uses { it.name == "M11" })
+        assertTrue(plan("Bostancı", "Büyükada", at(12, 0)).uses { it.mode == Mode.FERRY })
+        assertTrue(plan("Sultanbeyli", "Avcılar", at(7, 0)).isNotEmpty())
+        assertTrue(plan("Mecidiyeköy", "Zincirlikuyu", at(9, 0)).uses { it.name.startsWith("34") })
+        plan("Taksim", "Kadıköy", at(2, 0), LocalDate.of(2026, 12, 20))
+    }
+
+    @Test fun searchWorksWithoutTurkishLetters() {
+        assertEquals("500T", net.lines[search.lines("500t").first()].name)
+        assertEquals("M11", net.lines[search.lines("m11").first()].name)
+        assertEquals("kadikoy", Search.plain(search.places("kadikoy").first().name))
+        assertTrue(search.places("uskudar").isNotEmpty())
+    }
+}
