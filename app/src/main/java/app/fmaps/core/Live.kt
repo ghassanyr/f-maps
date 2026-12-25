@@ -18,6 +18,25 @@ class Bus(
  */
 class Coming(val bus: Bus, val stops: Int, val seconds: Int, val waiting: Boolean)
 
+/**
+ * Decides which lines may be asked about now. IBB refuses after about 100 questions in five minutes, so
+ * each line gets one a minute at most, and all lines together [PER_MINUTE].
+ */
+class Turns {
+    private val asked = LinkedHashMap<String, Long>()
+
+    /** Those of [lines] whose turn it is at [now], in milliseconds. They count as asked from then on. */
+    fun take(lines: List<String>, now: Long): List<String> {
+        asked.values.removeAll { now - it >= AGAIN }
+        return lines.distinct().filter { it !in asked }.take(PER_MINUTE - asked.size).onEach { asked[it] = now }
+    }
+
+    companion object {
+        const val PER_MINUTE = 12
+        const val AGAIN = 60_000L
+    }
+}
+
 /** IETT's live position service: the request text and the reading of its reply. */
 object Live {
     const val URL = "https://api.ibb.gov.tr/iett/FiloDurum/SeferGerceklesme.asmx"
@@ -89,8 +108,8 @@ object Live {
 
     /** Whether a bus goes from the first stop of a ride to its last one. Some end early or take another way. */
     private fun serves(net: Network, ride: Ride, bus: Bus): Boolean {
-        val own = net.patternCode.indexOf(bus.route)
-        return own < 0 || net.callsBetween(net.patternStops[ride.board], net.patternStops[ride.alight]).any { net.callPattern[it] == own }
+        val own = net.patternWithCode(bus.route)
+        return own == null || net.callsBetween(net.patternStops[ride.board], net.patternStops[ride.alight]).any { net.callPattern[it] == own }
     }
 
     /**
@@ -98,16 +117,20 @@ object Live {
      * timetable and does not know about traffic. [starts] are the next departures from the line's first
      * stop, in seconds from [now]; buses that wait there leave one after the other.
      */
-    fun coming(net: Network, ride: Ride, buses: List<Bus>, now: LocalDateTime, starts: List<Int>): List<Coming> {
-        val first = net.stopsFrom[ride.pattern]
-        val at = ride.board - first
-        val known = buses.filter { it.age(now) <= USABLE && serves(net, ride, it) }
-            .mapNotNull { b -> stopIndex(net, ride.pattern, b)?.takeIf { it <= at }?.let { it to b } }
+    fun coming(net: Network, ride: Ride, buses: List<Bus>, now: LocalDateTime, starts: List<Int>): List<Coming> =
+        coming(net, ride.pattern, ride.trip, ride.board, buses.filter { serves(net, ride, it) }, now, starts)
+
+    /** The same for the stop at [position] of a pattern, wherever the buses go from there. [trip] tells how long they take. */
+    fun coming(net: Network, pattern: Int, trip: Int, position: Int, buses: List<Bus>, now: LocalDateTime, starts: List<Int>): List<Coming> {
+        val first = net.stopsFrom[pattern]
+        val at = position - first
+        val known = buses.filter { it.age(now) <= USABLE }
+            .mapNotNull { b -> stopIndex(net, pattern, b)?.takeIf { it <= at }?.let { it to b } }
         val (waiting, moving) = known.partition { it.first == 0 }
-        val reach = net.offset(ride.trip, ride.board)
+        val reach = net.offset(trip, position)
         val leaving = waiting.map { it.second }.zip(starts) { b, start -> Coming(b, at, start.coerceAtLeast(0) + reach, true) }
         val driving = moving.mapNotNull { (i, b) ->
-            val left = reach - net.offset(ride.trip, first + i) - b.age(now)
+            val left = reach - net.offset(trip, first + i) - b.age(now)
             // Long overdue: it has most likely passed since it was seen.
             if (left < -CURRENT) null else Coming(b, at - i, left.coerceAtLeast(0), false)
         }

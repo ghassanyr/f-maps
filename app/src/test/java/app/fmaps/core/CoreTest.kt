@@ -18,6 +18,7 @@ private class Toy {
     private val strings = ArrayList<String>()
     private val patterns = ArrayList<P>()
     val stops = ArrayList<Point>()
+    val stations = HashSet<Int>() // stops of the metro
 
     /** (stop, next stop) to the steps of the way between them, in 1/100,000 degree: north, east, north, east... */
     val shapes = LinkedHashMap<Pair<Int, Int>, List<Int>>()
@@ -50,7 +51,7 @@ private class Toy {
             repeat(3) { put(4, text("S$i")) }
             put(4, Math.round(s.lat * 1e6).toInt())
             put(4, Math.round(s.lon * 1e6).toInt())
-            put(1, 0)
+            put(1, if (i in stations) Mode.METRO.ordinal else 0)
         }
         put(4, patterns.size)
         patterns.indices.forEach { i -> repeat(3) { put(4, text("L$i")) }; put(1, 0); put(1, 0); put(4, 0) }
@@ -262,6 +263,140 @@ class ComingTest {
         assertTrue(coming(bus(3, age = 200)).isEmpty()) // was at the stop, and has left by now
         assertEquals(5 * 60 + 20, coming(bus(1, age = 280)).single().seconds)
         assertTrue(coming(bus(1, age = 601)).isEmpty())
+    }
+}
+
+class TripsTest {
+    private val home = Place("Ev, \"1. kat\"\t\n Çiçek Sk.", Point(41.0, 29.0))
+    private val work = Place("İş", Point(41.1, 29.1))
+    private val me = Place("My location", Point(41.05, 29.05), mine = true)
+
+    @Test fun tripsSurviveAsText() {
+        val trips = Trips()
+        trips.used(Trip(home, work))
+        trips.save(Trip(me, work), " Work\t★ ")
+        val read = Trips(trips.toString())
+        assertEquals(trips.toString(), read.toString())
+        assertEquals("Work ★", read.saved.single().name.trim())
+        assertEquals("Ev, \"1. kat\" Çiçek Sk.", read.recent.single().from.name)
+        assertEquals(work, read.recent.single().to)
+        assertTrue(read.saved.single().from.mine)
+        assertFalse("where the phone was must not be kept", "41.05" in trips.toString())
+        assertTrue(Trips("broken\nx\ty").saved.isEmpty() && Trips("").recent.isEmpty())
+    }
+
+    @Test fun theLastThreeAreKeptAndSavedOnesStay() {
+        val trips = Trips()
+        val others = (1..5).map { Trip(me, Place("P$it", Point(41.0 + it, 29.0))) }
+        trips.save(others[0], "")
+        assertEquals("P1", trips.saved.single().name) // without a name, it gets that of the destination
+        others.forEach(trips::used)
+        assertEquals(listOf("P5", "P4", "P3"), trips.recent.map { it.to.name })
+        trips.used(Trip(me.copy(point = Point(40.0, 28.0)), others[3].to)) // from somewhere else, but the same trip
+        assertEquals(listOf("P4", "P5", "P3"), trips.recent.map { it.to.name })
+        trips.save(others[4], "Gym")
+        trips.save(others[4], "Pool")
+        assertEquals(listOf("P1", "Pool"), trips.saved.map { it.name })
+        assertEquals(listOf("P4", "P3"), trips.recent.map { it.to.name })
+        trips.forgetRecent()
+        trips.remove(others[0])
+        assertEquals("Pool", Trips(trips.toString()).saved.single().name)
+        assertTrue(trips.recent.isEmpty())
+    }
+}
+
+class TurnsTest {
+    @Test fun ibbIsNeverAskedTooOften() {
+        val turns = Turns()
+        val lines = (1..30).map { "L$it" }
+        val asked = ArrayList<Pair<Long, String>>()
+        // Screens that change all the time, each with other lines, for ten minutes.
+        for (step in 0L until 600) {
+            val now = step * 1000
+            turns.take(lines.shuffled(java.util.Random(step)).take(20), now).forEach { asked += now to it }
+        }
+        assertTrue(asked.size > 100)
+        for ((now, line) in asked) {
+            assertTrue(asked.count { it.first in now until now + 60_000 } <= Turns.PER_MINUTE)
+            assertEquals(1, asked.count { it.second == line && it.first in now until now + 60_000 })
+        }
+    }
+
+    @Test fun theFirstLinesComeFirst() {
+        val turns = Turns()
+        assertEquals(listOf("A", "B"), turns.take(listOf("A", "B", "A"), 0))
+        assertEquals(listOf("C"), turns.take(listOf("A", "B", "C"), 15_000))
+        assertEquals(listOf("A", "B"), turns.take(listOf("A", "B", "C"), 60_000))
+        assertEquals((1..9).map { "L$it" }, turns.take((1..20).map { "L$it" }, 61_000))
+    }
+}
+
+/** A stop in the middle of a line of 25 minutes, with another line and a way that ends before it. */
+class StopsTest {
+    private val toy = Toy()
+    private val at = listOf(0, 1000, 2000, 3000, 4000, 5000).map(toy::stop)
+    private val net: Network
+    private val stops: Stops
+    private val day = SATURDAY
+    private val now = day.atTime(10, 0)
+
+    init {
+        // Leaves the fourth stop at 10:03, 10:13, 10:43 and 11:43.
+        toy.line(at, listOf(0, 5, 10, 15, 20, 25), 588 to ALL, 598 to ALL, 628 to ALL, 688 to ALL, code = "9_D_D0")
+        toy.line(at.take(3), listOf(0, 5, 10), 590 to ALL, code = "9_D_D1")
+        toy.line(at.take(4), listOf(0, 5, 10, 15), 590 to ALL, code = "8_D_D0") // ends at the fourth stop
+        toy.line(at.drop(3), listOf(0, 5, 10), 1435 to ALL, 5 to ALL, code = "7_G_D0") // around midnight
+        net = toy.build()
+        stops = Stops(net, Board(net))
+    }
+
+    private fun service() = stops.services(at[3], day, at(10, 0)).single()
+    private fun bus(stop: Int, age: Long = 0, route: String = "9_D_D0") = Bus(toy.stops[stop], route, "", "S$stop", now.minusSeconds(age))
+    private fun next(vararg buses: Bus) = stops.next(service(), buses.toList(), day, now).map { (if (it.bus == null) "" else "live ") + it.seconds / 60 }
+
+    @Test fun withoutLiveBusesTheTimetableSpeaks() {
+        assertEquals("L0", net.lines[service().line].name)
+        assertEquals(listOf(3, 13, 43), stops.next(service(), null, day, now).map { it.seconds / 60 })
+        assertEquals(listOf("3", "13", "43"), next())
+    }
+
+    @Test fun aLiveBusTakesThePlaceOfItsDeparture() {
+        assertEquals(listOf("live 5", "13", "43"), next(bus(2))) // two minutes late
+        assertEquals(listOf("live 5", "live 10", "43"), next(bus(1), bus(2)))
+        // One comes in ten minutes. The departure at 10:03 should be on its way as well, but nobody has seen it.
+        assertEquals(listOf("live 10", "43"), next(bus(1)))
+    }
+
+    @Test fun busesThatDoNotComeHereDoNotCount() {
+        assertEquals(listOf("3", "13", "43"), next(bus(4), bus(1, route = "9_G_D0"), bus(1, route = "9_D_D1"), bus(1, age = 700)))
+        assertEquals("live 10", next(bus(1, route = "9_D_D77")).first()) // a way that the timetable does not know
+    }
+
+    @Test fun aroundMidnight() {
+        fun times(date: LocalDate, second: Int) = stops.services(at[3], date, second).flatMap { it.calls }.map { it.time - second }.filter { it >= 0 }
+        assertEquals(listOf(300, 900), times(day, at(23, 50)))
+        assertEquals(listOf(180), times(day.plusDays(1), at(0, 2)))
+    }
+
+    @Test fun onlyStopsWithSomethingNew() {
+        // By day, all lines already leave from the nearest stop. Late in the evening, only the third one has any.
+        val walks = listOf(at[1] to 100, at[2] to 200, at[3] to 300, at[5] to 400)
+        fun found(second: Int, most: Int = 5) = stops.worthwhile(walks, day, second, most).map { it.stop to it.metres }
+        assertEquals(listOf(at[1] to 100), found(at(9, 55)))
+        assertEquals(listOf(at[3] to 300), found(at(23, 50)))
+        assertTrue(found(at(9, 55), most = 0).isEmpty() && found(at(3, 0)).isEmpty())
+    }
+
+    @Test fun aStationIsNotCrowdedOutByBusStops() {
+        val toy = Toy()
+        val (a, b, c, metro, end) = listOf(0, 100, 200, 400, 9000).map(toy::stop)
+        toy.stations += metro
+        listOf(a, b, c, metro).forEach { toy.line(listOf(it, end), listOf(0, 20), 610 to ALL) }
+        val net = toy.build()
+        val walks = listOf(a to 50, b to 150, c to 250, metro to 450)
+        fun found(most: Int) = Stops(net, Board(net)).worthwhile(walks, day, at(10, 0), most).map { it.stop }
+        assertEquals(listOf(a, metro), found(2))
+        assertEquals(listOf(a, b, c, metro), found(5))
     }
 }
 

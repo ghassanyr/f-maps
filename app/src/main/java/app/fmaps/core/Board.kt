@@ -33,6 +33,28 @@ class Board(private val net: Network) {
         return found.take(count)
     }
 
+    /** A departure from a stop: [at] is its place in [Network.patternStops], [time] in seconds after midnight. */
+    class Call(val pattern: Int, val trip: Int, val at: Int, val time: Int)
+
+    /** Everything that leaves a stop between two times of [date], soonest first. What ends there does not count. */
+    fun calls(stop: Int, date: LocalDate, from: Int, until: Int): List<Call> {
+        val found = ArrayList<Call>()
+        for (c in net.callsFrom[stop] until net.callsFrom[stop + 1]) {
+            val p = net.callPattern[c]
+            val at = net.calls[c]
+            if (at == net.stopsFrom[p + 1] - 1) continue
+            for (d in -1..1) {
+                val day = Router.dayBit(date.plusDays(d.toLong()))
+                for (t in net.tripsFrom[p] until net.tripsFrom[p + 1]) {
+                    if (net.tripDays[t].toInt() and day == 0) continue
+                    val time = net.time(t, at) + d * 86_400
+                    if (time in from..until) found += Call(p, t, at, time)
+                }
+            }
+        }
+        return found.sortedBy { it.time }
+    }
+
     class Departure(val line: Line, val time: Int)
 
     /**

@@ -3,7 +3,7 @@ package app.fmaps.core
 /** Finding stops and lines by typed text, with or without Turkish letters. */
 class Search(private val net: Network) {
     /** Stops with the same name that lie close together are one place to a person. */
-    class Place(val name: String, val detail: String, val point: Point, val modes: Set<Mode>, val main: Line)
+    class Place(val name: String, val detail: String, val point: Point, val modes: Set<Mode>, val main: Line, val stops: List<Int>)
 
     private class Entry(val key: String, val place: Place)
 
@@ -29,7 +29,7 @@ class Search(private val net: Network) {
         val names = lines.map { it.name }.distinct()
         val shown = names.take(5).joinToString(", ") + if (names.size > 5) " +${names.size - 5}" else ""
         val centre = Point(stops.sumOf { net.stopPoint[it].lat } / stops.size, stops.sumOf { net.stopPoint[it].lon } / stops.size)
-        return Place(net.stopName[stops[0]], modes.joinToString(", ") { it.label } + " · " + shown, centre, modes, lines[0])
+        return Place(net.stopName[stops[0]], modes.joinToString(", ") { it.label } + " · " + shown, centre, modes, lines[0], stops)
     }
 
     fun places(query: String, limit: Int = 40): List<Place> {

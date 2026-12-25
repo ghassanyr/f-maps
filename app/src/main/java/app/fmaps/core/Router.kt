@@ -93,6 +93,13 @@ class Router(private val net: Network, private val streets: Streets? = null) {
         if (stop.metresTo(point) > ACCESS_STRAIGHT) -1 else feet.metres(stop)?.takeIf { it <= ACCESS_METRES }?.toInt() ?: -1
     }
 
+    /** The stops within [metres] on foot, as (stop, metres), nearest first. */
+    fun stopsNear(point: Point, metres: Double): List<Pair<Int, Int>> {
+        val feet = Feet(point, metres)
+        return (0 until net.stopCount).filter { net.stopPoint[it].metresTo(point) <= metres }
+            .mapNotNull { s -> feet.metres(net.stopPoint[s])?.let { s to it.toInt() } }.sortedBy { it.second }
+    }
+
     /** The result of [firstTrip]: which trip, and the midnight it counts from. */
     private var foundTrip = -1
     private var foundShift = 0

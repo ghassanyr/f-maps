@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.text.InputType
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -119,6 +120,33 @@ class Ui(private val activity: Activity) {
         background = box(raised, 10)
         contentDescription = description
         tappable(action)
+    }
+
+    fun heading(value: String) = text(value, 18f, ink, bold = true).apply { isAccessibilityHeading = true }
+
+    /** One line of what comes to a stop: its sign, where it goes, the next time, and those after it. */
+    class Arrival(val view: View, val next: TextView, val later: TextView)
+
+    fun arrival(line: Line, towards: String, action: (() -> Unit)? = null): Arrival {
+        val next = text("", 16f, ink, bold = true).apply { gravity = Gravity.END }
+        val later = text("", 13f, muted).apply { gravity = Gravity.END }
+        val row = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(if (action == null) 40 else 54)
+            setPadding(0, dp(4), 0, dp(4))
+            addView(chip(line))
+            addView(text(towards, 13f, muted).apply {
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(8), 0, dp(8), 0)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(column(0).apply {
+                addView(next)
+                addView(later)
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            if (action != null) tappable(action)
+        }
+        return Arrival(row, next, later)
     }
 
     /** Wide button with an icon before its text. */

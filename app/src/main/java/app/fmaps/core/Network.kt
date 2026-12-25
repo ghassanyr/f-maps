@@ -170,6 +170,11 @@ class Network(data: ByteArray) {
 
     private val byCode by lazy { stopCode.indices.associateBy { stopCode[it] } }
 
+    private val byRoute by lazy { patternCode.indices.filter { patternCode[it] != "" }.associateBy { patternCode[it] } }
+
+    /** The pattern with this route code, such as 500T_D_D0. */
+    fun patternWithCode(code: String): Int? = byRoute[code]
+
     /** The stop with this number on its sign. */
     fun stopWithCode(code: String): Int? = byCode[code]
 

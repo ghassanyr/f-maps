@@ -53,9 +53,9 @@ A tick means built and tested on the computer. The screens still need the check 
 
 ## Bigger directions
 
-- [ ] **Stop first:** open with nearby stops and their live arrivals. Today there is no answer to "what is
-  coming to this stop?"
-- [ ] **Habit first:** saved and recent trips, already calculated.
+- [x] **Stop first:** the first screen shows stops nearby with what comes next. The Lines tab also finds
+  stops. IBB has no arrivals by stop, so at most 12 lines a minute are asked for; the rest show the timetable.
+- [x] **Habit first:** saved and recent trips on the first screen, already calculated.
 - [ ] **Companion:** a notification for leaving, changing and getting off, as the phone is mostly in a pocket.
 
 ## To check on the phone
