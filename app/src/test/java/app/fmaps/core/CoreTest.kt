@@ -250,6 +250,13 @@ class ComingTest {
         assertTrue(found.all { it.waiting && it.stops == 3 })
     }
 
+    @Test fun aScreenReaderSpeaksOnlyWhenABusHasComeClearlyCloser() {
+        // Every 15 seconds for 12 minutes, the text on the screen changes; it is spoken at 10, 5 and 2 minutes, and now.
+        val spoken = (720 downTo 0 step 15).map { Live.stage(it) }.zipWithNext().count { (a, b) -> a != b }
+        assertEquals(4, spoken)
+        assertEquals(listOf(4, 3, 3, 2, 1, 0), listOf(11 * 60, 10 * 60, 6 * 60, 5 * 60, 2 * 60, 59).map(Live::stage))
+    }
+
     @Test fun oldPositionsAreNotTakenForCurrentOnes() {
         assertEquals(0, coming(bus(3, age = 100)).single().seconds)
         assertTrue(coming(bus(3, age = 200)).isEmpty()) // was at the stop, and has left by now

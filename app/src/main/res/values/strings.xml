@@ -4,6 +4,12 @@
     <string name="map">Map</string>
     <string name="credit_online">Online map · © OpenStreetMap contributors</string>
     <string name="credit_offline">Offline map · © OpenStreetMap contributors</string>
+    <string name="map_buses">Map. Live buses: %1$s</string>
+    <string name="map_bus">%1$s near %2$s, %3$s</string>
+    <string name="map_bus_somewhere">%1$s, %2$s</string>
+    <string name="map_more">and %1$d more</string>
+    <string name="ok">OK</string>
+    <string name="tab">Tab</string>
     <string name="tab_route">Route</string>
     <string name="tab_lines">Lines</string>
     <string name="tab_settings">Settings</string>
@@ -20,7 +26,17 @@
     <string name="route_hint">Choose a start and a destination. You can also press and hold on the map.</string>
     <string name="searching">Finding routes…</string>
     <string name="no_route">No route found. Try another time, or a place closer to a stop.</string>
-    <string name="expired">The bus timetable ended on %1$s. Bus times are approximate until you update it.</string>
+    <string name="expired">The bus timetable ended on %1$s, %2$s. Changes since then are missing.</string>
+    <string name="expires">The bus timetable ends on %1$s. Buses may run differently after that.</string>
+    <plurals name="days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <plurals name="months_ago">
+        <item quantity="one">%1$d month ago</item>
+        <item quantity="other">%1$d months ago</item>
+    </plurals>
+    <string name="on_the_map">On the map</string>
 
     <string name="search_from">Start from where?</string>
     <string name="search_to">Go where?</string>
@@ -49,7 +65,7 @@
         <item quantity="other">%1$d changes</item>
     </plurals>
     <string name="walking">walk %1$s (%2$s)</string>
-    <string name="approximate">approximate times</string>
+    <string name="approximate">%1$s times are approximate</string>
     <string name="metres">%1$d m</string>
     <string name="km">%1$.1f km</string>
     <string name="under_a_minute">under 1 min</string>
@@ -143,8 +159,9 @@
     <string name="delete">Delete</string>
     <string name="timetable_title">Timetable</string>
     <string name="timetable_built">Built on %1$s. Bus times are valid until %2$s.</string>
+    <string name="timetable_ended">Built on %1$s. The bus timetable ended on %2$s, %3$s, so changes since then are missing.</string>
     <string name="about_title">Sources</string>
-    <string name="about">Buses and live positions: İETT, İBB Açık Veri. Metro: Metro İstanbul. Marmaray and M11: TCDD. Ferries: Şehir Hatları, Turyol, Dentur.\n\nMap and places: © OpenStreetMap contributors (ODbL). Offline map: BBBike, drawn with Mapsforge (LGPL 3). Online search: Photon by komoot. Icons: Material Icons (Apache 2.0).</string>
+    <string name="about">Buses and live positions: İETT, İBB Açık Veri. Metro: Metro İstanbul. Marmaray and M11: TCDD. Ferries: Şehir Hatları, Turyol, Dentur.\n\nMap, places and streets: © OpenStreetMap contributors (ODbL). Offline map: BBBike, drawn with Mapsforge (LGPL 3). Online search: Photon by komoot. Icons: Material Icons (Apache 2.0).</string>
     <string name="no_live_line">This line does not publish live positions.</string>
     <string name="line_approximate">Times for this line are approximate.</string>
     <string name="last_stop">No more departures</string>

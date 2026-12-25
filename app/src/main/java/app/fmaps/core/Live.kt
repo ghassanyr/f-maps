@@ -27,6 +27,15 @@ object Live {
     const val CURRENT = 180
     const val USABLE = 600
 
+    /** How near a bus is, in steps that are worth saying aloud: more than 10, 5 and 2 minutes, less than that, and now. */
+    fun stage(seconds: Int) = when {
+        seconds < 60 -> 0
+        seconds < 150 -> 1
+        seconds < 330 -> 2
+        seconds < 630 -> 3
+        else -> 4
+    }
+
     private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     private val ENTRY = Regex("""\{[^{}]*\}""")
     private val FIELD = Regex("\"(\\w+)\"\\s*:\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|([^,}\\s]+))")

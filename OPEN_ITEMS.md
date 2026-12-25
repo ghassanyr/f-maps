@@ -7,8 +7,9 @@ A tick means built and tested on the computer. The screens still need the check 
 
 ## Soon
 
-- [ ] **Renew the bus timetable.** It ends on 31 December 2026, and then all 794 bus lines are marked as
-  approximate. Next: when IBB publishes a new one, build with `--refresh` and install again.
+- [ ] **Renew the bus timetable.** It ends on 31 December 2026 for all 794 bus lines. The app then says once
+  that it has ended and goes on with the old times. Next: when IBB publishes a new one, build with
+  `--refresh` and install again.
 - [ ] **Test on a real phone** (phase 6). The screens for current routes and catchable buses have only been
   built and tested without a phone. Next: go through the list at the end of this file.
 
@@ -25,10 +26,9 @@ A tick means built and tested on the computer. The screens still need the check 
   Next: compare planned and real changes on a few trips, then mark short ones.
 - [ ] **Warn on unusual days.** Religious holidays, storms that stop ferries, and roadworks all show normal
   times. Next: add the dates of religious holidays; look for a source of ferry cancellations.
-- [ ] **A warning that still means something.** Once every bus line is approximate, nobody reads the notice.
-  Next: say how old the timetable is, and show it once instead of on every route.
-- [ ] **Departure times on the line screen** are those from the moment it was opened. Next: renew them once a
-  minute, like the live buses.
+- [x] **A warning that still means something.** It says when the timetable ended and how long ago, until it is
+  closed with OK. "Approximate" is left for the five lines that always are, and names them.
+- [x] **Departure times on the line screen** are renewed once a minute.
 
 ## Walking
 
@@ -41,15 +41,15 @@ A tick means built and tested on the computer. The screens still need the check 
 
 ## Map
 
-- [ ] **Show which route is drawn.** The map always shows the first card, without saying so. Next: mark that
-  card, or draw the one that is touched.
-- [ ] **Tell two bus rides apart.** All buses have the same red. Next: a second shade after a change.
+- [x] **Show which route is drawn.** Its card has a coloured edge and says "On the map". The route that was
+  opened last stays marked and drawn.
+- [x] **Tell two bus rides apart.** The second of two rides with the same colour has a much darker shade.
 
 ## Accessibility
 
-- [ ] **Active tab** is shown only by its colour. Next: a bar or bold text, and the state for screen readers.
-- [ ] **Screen readers** cannot reach buses on the map and do not hear live updates. Next: announce changes of
-  the live line, but not every 15 seconds.
+- [x] **Active tab** has a bar above it, and screen readers say that it is selected.
+- [x] **Screen readers** hear the live line at about 10, 5 and 2 minutes and when the bus is there. The map
+  describes its buses in words.
 
 ## Bigger directions
 

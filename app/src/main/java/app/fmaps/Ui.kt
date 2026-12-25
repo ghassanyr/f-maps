@@ -5,12 +5,14 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -52,6 +54,21 @@ class Ui(private val activity: Activity) {
 
     /** Metro lines have their own colour; everything else has the colour of its kind. */
     fun color(line: Line) = METRO_COLORS[line.name]?.takeIf { line.mode == Mode.METRO } ?: color(line.mode)
+
+    /** The colours of rides that follow each other. One that looks like the ride before it gets a much darker shade. */
+    fun colors(lines: List<Line>): List<Int> {
+        val out = ArrayList<Int>()
+        for (line in lines) {
+            val own = color(line)
+            out += if (out.lastOrNull() == own) shade(own) else own
+        }
+        return out
+    }
+
+    private fun shade(c: Int): Int {
+        fun part(v: Int) = (v * 0.52f).toInt()
+        return Color.rgb(part(Color.red(c)), part(Color.green(c)), part(Color.blue(c)))
+    }
 
     fun icon(resource: Int, tint: Int): Drawable = activity.getDrawable(resource)!!.mutate().apply { setTint(tint) }
 
@@ -189,10 +206,11 @@ class Ui(private val activity: Activity) {
         tappable(action)
     }
 
-    fun card(action: () -> Unit) = LinearLayout(activity).apply {
+    /** A [marked] card has an edge in the colour of things that are chosen. */
+    fun card(marked: Boolean = false, action: () -> Unit) = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(14), dp(12), dp(14), dp(12))
-        background = box(raised, 12)
+        background = box(raised, 12).apply { if (marked) setStroke(dp(2), accent) }
         tappable(action)
     }
 
@@ -211,9 +229,51 @@ class Ui(private val activity: Activity) {
         background = box(notice, 8)
     }
 
+    /** A notice that goes away for good when it has been read. */
+    fun notice(message: String, action: () -> Unit) = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = box(notice, 8)
+        addView(text(message, 13f, ink).apply { setPadding(dp(12), dp(8), 0, dp(8)) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(text(activity.getString(R.string.ok), 15f, accent, bold = true).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            minWidth = dp(56)
+            tappable(action)
+        })
+    }
+
+    /** One of the names at the bottom. The one that is open has a bar above it. */
+    fun tab(name: String, action: () -> Unit) = text(name, 15f, muted, bold = true).apply {
+        gravity = Gravity.CENTER
+        isClickable = true
+        setBackgroundResource(ripple)
+        setOnClickListener { action() }
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.extras.putCharSequence("AccessibilityNodeInfo.roleDescription", activity.getString(R.string.tab))
+            }
+        }
+    }
+
+    fun select(tab: TextView, chosen: Boolean) {
+        tab.isSelected = chosen // screen readers say it
+        tab.setTextColor(if (chosen) accent else muted)
+        tab.foreground = if (!chosen) null else LayerDrawable(arrayOf(box(accent, 2))).apply {
+            setLayerGravity(0, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            setLayerSize(0, dp(48), dp(4))
+        }
+    }
+
+    /** Changes a text that changes often. A screen reader speaks it only if the change [matters]. */
+    fun update(view: TextView, value: String, matters: Boolean) {
+        if (view.text.toString() == value) return
+        view.accessibilityLiveRegion = if (matters) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
+        view.text = value
+    }
+
     /** The sign of a line: a round badge in the line's own colour for metro, otherwise its icon and number. */
-    fun chip(line: Line) = text(line.name, 14f, activity.getColor(R.color.on_mode), bold = true).apply {
-        val fill = color(line)
+    fun chip(line: Line, fill: Int = color(line)) = text(line.name, 14f, activity.getColor(R.color.on_mode), bold = true).apply {
         if (line.mode == Mode.METRO) {
             width = dp(32)
             height = dp(32)
@@ -232,9 +292,10 @@ class Ui(private val activity: Activity) {
 
     fun chips(lines: List<Line>) = LinearLayout(activity).apply {
         gravity = Gravity.CENTER_VERTICAL
+        val colors = colors(lines)
         lines.forEachIndexed { i, line ->
             if (i > 0) addView(text("›", 16f, muted).apply { setPadding(dp(6), 0, dp(6), 0) })
-            addView(chip(line))
+            addView(chip(line, colors[i]))
         }
     }
 

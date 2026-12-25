@@ -168,6 +168,11 @@ class Network(data: ByteArray) {
 
     fun line(pattern: Int) = lines[patternLine[pattern]]
 
+    private val byCode by lazy { stopCode.indices.associateBy { stopCode[it] } }
+
+    /** The stop with this number on its sign. */
+    fun stopWithCode(code: String): Int? = byCode[code]
+
     private fun hop(from: Int, to: Int) = (from shl 16) or to
 
     /**

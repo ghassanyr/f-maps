@@ -51,6 +51,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.Executors
 
 private val ISTANBUL = ZoneId.of("Europe/Istanbul")
@@ -103,6 +104,9 @@ class MainActivity : Activity() {
     /** Shows [journeys] again after they changed. Null while another screen is open. */
     private var showResults: (() -> Unit)? = null
 
+    /** The route that was opened last: its card is marked, and it stays on the map. */
+    private var chosen: Any? = null
+
     /** The journey whose steps are on the screen. */
     private var open: Journey? = null
     private var planning = 0
@@ -142,14 +146,7 @@ class MainActivity : Activity() {
         pending = state?.getBundle(TRIP)
         map = MapView(this).apply { dark = darkMap() }
         panel = FrameLayout(this).apply { setBackgroundColor(ui.surface) }
-        tabs = listOf(getString(R.string.tab_route), getString(R.string.tab_lines), getString(R.string.tab_settings)).mapIndexed { i, name ->
-            ui.text(name, 15f, ui.ink, bold = true).apply {
-                gravity = Gravity.CENTER
-                isClickable = true
-                setBackgroundResource(ui.ripple)
-                setOnClickListener { openTab(i) }
-            }
-        }
+        tabs = listOf(R.string.tab_route, R.string.tab_lines, R.string.tab_settings).mapIndexed { i, name -> ui.tab(getString(name)) { openTab(i) } }
         val bar = LinearLayout(this).apply {
             setBackgroundColor(ui.raised)
             tabs.forEach { addView(it, LinearLayout.LayoutParams(0, ui.dp(52), 1f)) }
@@ -272,7 +269,7 @@ class MainActivity : Activity() {
 
     private fun showTab(index: Int) {
         tab = index
-        tabs.forEachIndexed { i, t -> t.setTextColor(if (i == index) ui.accent else ui.muted) }
+        tabs.forEachIndexed { i, t -> ui.select(t, i == index) }
     }
 
     private fun openTab(index: Int) {
@@ -296,7 +293,7 @@ class MainActivity : Activity() {
         settingsOpen = false
         typing++
         main.removeCallbacks(ticker)
-        map.vehicles = emptyList()
+        showBuses(emptyList())
         map.goal = null
         hideKeyboard()
         val screen = screens[screens.size - 1]
@@ -385,13 +382,14 @@ class MainActivity : Activity() {
                 found == null -> results.addView(ui.text(getString(R.string.searching), 15f, ui.muted), ui.spaced(12))
                 found.isEmpty() -> results.addView(ui.text(getString(R.string.no_route), 15f, ui.ink), ui.spaced(12))
                 else -> {
-                    expiry(found)?.let { results.addView(ui.notice(it), ui.spaced(8)) }
-                    found.forEach { j -> results.addView(journeyCard(j), ui.spaced(8)) }
+                    showExpiry(found, results)
+                    val shown = shown(found)
+                    found.forEach { j -> results.addView(journeyCard(j, marked = j === shown && found.size > 1), ui.spaced(8)) }
                 }
             }
-            val first = found?.firstOrNull()
-            val route = first?.rides?.map { Triple(it.pattern, it.board, it.alight) }
-            if (first != null) drawJourney(first, move = route != onMap) else {
+            val shown = found?.let(::shown)
+            val route = shown?.let(::routeOf)
+            if (shown != null) drawJourney(shown, move = route != onMap) else {
                 map.tracks = emptyList()
                 drawEnds()
                 val ends = listOfNotNull(from?.point, to?.point)
@@ -409,6 +407,12 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The same route at another time is still the same route. */
+    private fun routeOf(j: Journey): Any = j.rides.map { Triple(it.pattern, it.board, it.alight) }
+
+    /** The journey to draw on the map: the one that was opened last, or else the first. */
+    private fun shown(found: List<Journey>) = found.firstOrNull { routeOf(it) == chosen } ?: found.firstOrNull()
+
     /** The start as a ring, unless it is the blue dot of the phone itself, and the destination as a pin. */
     private fun drawEnds() {
         map.markers = listOfNotNull(from).filter { !it.mine }.map { MapView.Marker(it.point, ui.pin) }
@@ -419,6 +423,7 @@ class MainActivity : Activity() {
 
     private fun plan() {
         journeys = null
+        chosen = null
         planning++
         val a = from
         val b = to
@@ -634,20 +639,37 @@ class MainActivity : Activity() {
         return if (m == 0) getString(R.string.under_a_minute) else if (m < 60) getString(R.string.minutes, m) else getString(R.string.hours, m / 60, m % 60)
     }
 
-    private fun expired(line: Line, day: LocalDate) =
-        line.validUntil != 0 && day.year * 10000 + day.monthValue * 100 + day.dayOfMonth > line.validUntil
+    private fun date(d: Int): LocalDate = LocalDate.of(d / 10000, d / 100 % 100, d % 100)
 
-    private fun approximate(line: Line, day: LocalDate) = line.approximate || expired(line, day)
-
-    /** A warning if a journey uses a bus timetable that has run out. */
-    private fun expiry(found: List<Journey>): String? {
-        val line = found.flatMap { it.rides }.map { net.line(it.pattern) }
-            .firstOrNull { !it.approximate && expired(it, journeysDay) } ?: return null
-        val d = line.validUntil
-        return getString(R.string.expired, LocalDate.of(d / 10000, d / 100 % 100, d % 100).format(DAY))
+    /** How long ago a day was, in days, and in months after the second one. */
+    private fun since(day: LocalDate): String {
+        val days = ChronoUnit.DAYS.between(day, now().toLocalDate()).toInt()
+        val months = ChronoUnit.MONTHS.between(day, now().toLocalDate()).toInt()
+        return if (months < 2) resources.getQuantityString(R.plurals.days_ago, days, days) else resources.getQuantityString(R.plurals.months_ago, months, months)
     }
 
-    private fun journeyCard(j: Journey): View {
+    /**
+     * A warning if a journey uses a timetable that has run out. All bus lines run out on the same day, so
+     * it is shown until it has been read, and not on every route from then on.
+     */
+    private fun showExpiry(found: List<Journey>, list: LinearLayout) {
+        val until = found.flatMap { it.rides }.map { net.line(it.pattern) }
+            .firstOrNull { !it.approximate && it.validUntil != 0 && journeysDay > date(it.validUntil) }?.validUntil ?: return
+        val ended = now().toLocalDate() > date(until)
+        val known = "$until $ended"
+        val memory = getPreferences(MODE_PRIVATE)
+        if (memory.getString(EXPIRY_READ, "") == known) return
+        val day = date(until).format(DAY)
+        val text = if (ended) getString(R.string.expired, day, since(date(until))) else getString(R.string.expires, day)
+        var notice: View? = null
+        notice = ui.notice(text) {
+            memory.edit().putString(EXPIRY_READ, known).apply()
+            list.removeView(notice)
+        }
+        list.addView(notice, ui.spaced(8))
+    }
+
+    private fun journeyCard(j: Journey, marked: Boolean = false): View {
         val lines = j.rides.map { net.line(it.pattern) }
         val facts = ArrayList<String>()
         facts += when (j.rides.size) {
@@ -657,8 +679,10 @@ class MainActivity : Activity() {
         }
         if (j.rides.isEmpty()) facts += distance(j.walkMetres)
         else if (j.walkMetres > 0) facts += getString(R.string.walking, minutes(j.walkTime), distance(j.walkMetres))
-        if (lines.any { approximate(it, journeysDay) }) facts += getString(R.string.approximate)
-        return ui.card { push { journeyScreen(j) } }.apply {
+        lines.filter { it.approximate }.map { it.name }.distinct().takeIf { it.isNotEmpty() }
+            ?.let { facts += getString(R.string.approximate, it.joinToString(", ")) }
+        return ui.card(marked) { push { journeyScreen(j) } }.apply {
+            if (marked) addView(ui.text(getString(R.string.on_the_map), 13f, ui.accent, bold = true))
             addView(LinearLayout(context).apply {
                 addView(ui.text("${clock(j.start)} – ${clock(j.end)}", 18f, ui.ink, bold = true),
                     LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -673,7 +697,7 @@ class MainActivity : Activity() {
     /** What goes to the same stop after this ride. */
     private fun ifMissed(ride: Ride): String {
         val next = board.after(ride, journeysDay) ?: return getString(R.string.last_one)
-        val about = if (approximate(next.line, journeysDay)) "~" else ""
+        val about = if (next.line.approximate) "~" else ""
         val later = if (next.time / 86_400 > ride.start / 86_400) getString(R.string.next_day) else ""
         return getString(R.string.if_missed, next.line.name, about + clock(next.time) + later)
     }
@@ -681,12 +705,17 @@ class MainActivity : Activity() {
     private fun distance(metres: Int) =
         if (metres < 1000) getString(R.string.metres, (metres + 5) / 10 * 10) else getString(R.string.km, metres / 1000.0)
 
-    /** A bus ride on the screen, the place of its leg in the journey, and the line of text for its live bus. */
-    private class LiveRow(val ride: Ride, val leg: Int, val view: TextView)
+    /**
+     * A bus ride on the screen, the place of its leg in the journey, and the line of text for its live bus.
+     * [stage] is what a screen reader said last.
+     */
+    private class LiveRow(val ride: Ride, val leg: Int, val view: TextView, var stage: Int = LOADING)
 
     private fun journeyScreen(j: Journey) {
         open = j
+        chosen = routeOf(j)
         val day = journeysDay
+        val colors = ui.colors(j.rides.map { net.line(it.pattern) })
         val list = ui.column()
         val arrival = if (j.end / 86_400 > 0) getString(R.string.next_day) else ""
         list.addView(ui.text("${clock(j.start)} – ${clock(j.end)}$arrival  ·  ${minutes(j.end - j.start)}", 19f, ui.ink, bold = true))
@@ -717,14 +746,14 @@ class MainActivity : Activity() {
                             addView(ui.text(getString(R.string.change_here, stopName(net.patternStops[leg.board])), 15f, ui.ink, bold = true))
                         }, ui.spaced(10))
                     }
-                    ridden++
-                    val about = if (approximate(line, day)) "~" else ""
+                    val color = colors[ridden++]
+                    val about = if (line.approximate) "~" else ""
                     val stops = leg.alight - leg.board
                     val others = board.alternatives(leg)
-                    list.addView(ui.step(ui.color(line)).apply {
+                    list.addView(ui.step(color).apply {
                         addView(LinearLayout(context).apply {
                             gravity = Gravity.CENTER_VERTICAL
-                            addView(ui.chip(line))
+                            addView(ui.chip(line, color))
                             addView(ui.text(getString(R.string.towards, net.patternHeadsign[leg.pattern]), 13f, ui.muted).apply {
                                 setPadding(ui.dp(8), 0, 0, 0)
                             })
@@ -777,27 +806,31 @@ class MainActivity : Activity() {
             status.visibility = if (j.rides.isEmpty()) View.GONE else View.VISIBLE
             later.visibility = if (j.rides.isEmpty() || wait > -60) View.GONE else View.VISIBLE
 
-            val chosen = HashSet<Bus>()
+            val mines = HashSet<Bus>()
             for (row in liveRows) {
                 val line = net.line(row.ride.pattern).name
                 val buses = seen[line]
                 row.view.visibility = if (second > row.ride.end) View.GONE else View.VISIBLE
-                row.view.text = if (!soon()) getString(R.string.live_later)
+                var stage = LOADING
+                val text = if (!soon()) getString(R.string.live_later)
                 else if (buses == null) getString(if (line in failed) R.string.live_failed else R.string.live_loading)
                 else {
                     val coming = Live.coming(net, row.ride, buses, now(), starts(row.ride, day, second))
                     val ready = ready(j, row.leg, second, anyTime)
                     val mine = coming.firstOrNull { it.seconds >= ready - HURRY }
-                    if (mine != null && second <= row.ride.end) chosen += mine.bus
+                    if (mine != null && second <= row.ride.end) mines += mine.bus
+                    stage = if (mine == null) NONE else Live.stage(mine.seconds)
                     val missed = coming.lastOrNull { it.seconds < ready - HURRY }.takeIf { anyTime && row === liveRows[0] && row.leg <= 1 }
                     if (mine == null && line in failed) getString(R.string.live_failed) else approach(line, mine, missed)
                 }
+                ui.update(row.view, text, matters = stage != row.stage && stage != LOADING)
+                row.stage = stage
             }
-            map.vehicles = liveRows.flatMap { row ->
+            showBuses(liveRows.flatMap { row ->
                 val line = net.line(row.ride.pattern).name
                 seen[line].orEmpty().filter { it.age(now()) <= Live.USABLE && Live.sameDirection(it.route, net.patternCode[row.ride.pattern]) }
                     .map { Triple(it, line, net.patternHeadsign[row.ride.pattern]) }
-            }.distinctBy { it.first }.map { (b, line, towards) -> busMarker(line, towards, b, faded = chosen.isNotEmpty() && b !in chosen) }
+            }.distinctBy { it.first }.map { (b, line, towards) -> Shown(b, line, towards, faded = mines.isNotEmpty() && b !in mines) })
         }
     }
 
@@ -860,6 +893,8 @@ class MainActivity : Activity() {
         drawEnds()
         val tracks = ArrayList<MapView.Track>()
         val markers = ArrayList(map.markers)
+        val colors = ui.colors(j.rides.map { net.line(it.pattern) })
+        var ridden = 0
         fun at(stop: Int?, other: Place?) = stop?.let { net.stopPoint[it] } ?: other?.point
         for (leg in j.legs) when (leg) {
             is Walk -> {
@@ -867,7 +902,7 @@ class MainActivity : Activity() {
                 if (way.size > 1) tracks += MapView.Track(way, if (map.dark) ui.walkLineDark else ui.walkLine, dashed = true)
             }
             is Ride -> {
-                val color = ui.color(net.line(leg.pattern))
+                val color = colors[ridden++]
                 val points = net.path(leg.board, leg.alight)
                 tracks += MapView.Track(points, color)
                 markers += MapView.Marker(points.first(), color)
@@ -908,9 +943,6 @@ class MainActivity : Activity() {
         val direction = directions[way]
         val stops = net.stopsOf(direction.main)
         val color = ui.color(line)
-        val time = now()
-        val today = time.toLocalDate()
-        val second = time.toLocalTime().toSecondOfDay()
 
         val list = ui.column()
         list.addView(LinearLayout(this).apply {
@@ -926,18 +958,13 @@ class MainActivity : Activity() {
                 }, ui.spaced(if (i == 0) 8 else 4))
             }
         }
-        if (approximate(line, today)) list.addView(ui.notice(getString(R.string.line_approximate)), ui.spaced(8))
+        if (line.approximate) list.addView(ui.notice(getString(R.string.line_approximate)), ui.spaced(8))
         list.addView(ui.iconButton(R.drawable.clock, getString(R.string.timetables)) { push { timetableScreen(index, way) } }, ui.spaced(8))
         val status = ui.text(getString(if (line.mode == Mode.BUS) R.string.live_loading else R.string.no_live_line), 14f,
             if (line.mode == Mode.BUS) ui.live else ui.muted, bold = line.mode == Mode.BUS)
         list.addView(status, ui.spaced(8))
 
-        val details = stops.map { s ->
-            val times = board.next(direction.patterns, s, today, second, 3).joinToString("   ") { clock(it) }
-            val row = ui.row(net.stopName[s], times.ifEmpty { getString(R.string.last_stop) }) { map.centre(net.stopPoint[s]) }
-            list.addView(row)
-            ui.detailOf(row) to times.ifEmpty { getString(R.string.last_stop) }
-        }
+        val details = stops.map { s -> ui.detailOf(ui.row(net.stopName[s], "") { map.centre(net.stopPoint[s]) }.also(list::addView)) }
         show(ui.scroll(list))
 
         val points = stops.map { net.stopPoint[it] }
@@ -945,10 +972,21 @@ class MainActivity : Activity() {
         map.markers = points.map { MapView.Marker(it, color, small = true) }
         map.fit(points)
 
-        if (line.mode != Mode.BUS) return
+        var asOf: LocalDateTime? = null
+        var times = emptyList<String>()
+        fun renewTimes() {
+            val minute = now().truncatedTo(ChronoUnit.MINUTES)
+            if (minute == asOf) return
+            asOf = minute
+            times = stops.map { s ->
+                board.next(direction.patterns, s, minute.toLocalDate(), minute.toLocalTime().toSecondOfDay(), 3)
+                    .joinToString("   ") { clock(it) }.ifEmpty { getString(R.string.last_stop) }
+            }
+        }
         var buses: List<Bus>? = null
         var failed = false
-        refresh = {
+        var said = LOADING
+        if (line.mode == Mode.BUS) refresh = {
             fetchBuses(line.name) { result ->
                 failed = result.isFailure
                 result.onSuccess { all -> buses = all.filter { Live.sameDirection(it.route, net.patternCode[direction.main]) } }
@@ -956,21 +994,27 @@ class MainActivity : Activity() {
             }
         }
         update = {
+            renewTimes()
             val fresh = buses.orEmpty().filter { it.age(now()) <= Live.USABLE }
-            status.text = when {
-                failed -> getString(R.string.live_failed)
-                buses == null -> getString(R.string.live_loading)
-                fresh.isEmpty() -> getString(R.string.no_buses)
-                else -> resources.getQuantityString(R.plurals.buses, fresh.size, fresh.size, ago(fresh.minBy { it.age(now()) }))
+            if (line.mode == Mode.BUS) {
+                val text = when {
+                    failed -> getString(R.string.live_failed)
+                    buses == null -> getString(R.string.live_loading)
+                    fresh.isEmpty() -> getString(R.string.no_buses)
+                    else -> resources.getQuantityString(R.plurals.buses, fresh.size, fresh.size, ago(fresh.minBy { it.age(now()) }))
+                }
+                val say = if (buses == null && !failed) LOADING else if (failed || fresh.isEmpty()) NONE else 0
+                ui.update(status, text, matters = say != said)
+                said = say
+                showBuses(fresh.map { Shown(it, line.name, direction.towards) })
             }
-            map.vehicles = fresh.map { busMarker(line.name, direction.towards, it) }
             val at = fresh.groupBy { Live.stopIndex(net, direction.main, it) }
-            details.forEachIndexed { i, (view, times) ->
+            details.forEachIndexed { i, view ->
                 val (here, near) = at[i].orEmpty().partition { it.age(now()) <= Live.CURRENT }
                 view.text = listOfNotNull(
                     if (here.isEmpty()) null else resources.getQuantityString(R.plurals.bus_here, here.size, here.size),
                     if (near.isEmpty()) null else resources.getQuantityString(R.plurals.bus_near, near.size, near.size, ago(near.minBy { it.age(now()) })),
-                    times,
+                    times[i],
                 ).joinToString("\n")
                 view.setTextColor(if (here.isEmpty()) ui.muted else ui.live)
             }
@@ -1014,7 +1058,7 @@ class MainActivity : Activity() {
                     LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = ui.dp(4) })
             }
         }, ui.spaced(8))
-        if (approximate(line, time.toLocalDate())) list.addView(ui.notice(getString(R.string.line_approximate)), ui.spaced(8))
+        if (line.approximate) list.addView(ui.notice(getString(R.string.line_approximate)), ui.spaced(8))
 
         if (group.times.isEmpty()) list.addView(ui.text(getString(R.string.no_service), 15f, ui.ink), ui.spaced(12))
         val today = time.dayOfWeek.value - 1 in group.first..group.last
@@ -1050,7 +1094,6 @@ class MainActivity : Activity() {
         val list = ui.column()
         fun heading(text: Int, top: Int) = list.addView(ui.text(getString(text), 18f, ui.ink, bold = true), ui.spaced(top))
         fun body(text: String) = list.addView(ui.text(text, 14f, ui.muted), ui.spaced(4))
-        fun day(d: Int) = LocalDate.of(d / 10000, d / 100 % 100, d % 100).format(DAY)
 
         heading(R.string.map_theme, 0)
         val theme = mapTheme()
@@ -1082,7 +1125,10 @@ class MainActivity : Activity() {
         }
 
         heading(R.string.timetable_title, 24)
-        body(getString(R.string.timetable_built, day(net.built), day(net.lines.first { it.mode == Mode.BUS }.validUntil)))
+        val built = date(net.built).format(DAY)
+        val until = date(net.lines.first { it.mode == Mode.BUS }.validUntil)
+        body(if (now().toLocalDate() > until) getString(R.string.timetable_ended, built, until.format(DAY), since(until))
+            else getString(R.string.timetable_built, built, until.format(DAY)))
         heading(R.string.about_title, 24)
         body(getString(R.string.about))
         show(ui.scroll(list))
@@ -1127,10 +1173,27 @@ class MainActivity : Activity() {
 
     private val busIcon by lazy { ui.markerIcon(Mode.BUS) }
 
-    private fun busMarker(line: String, towards: String, b: Bus, faded: Boolean = false) =
-        MapView.Marker(b.point, ui.live, line, icon = busIcon, ink = ui.onLive, faded = faded) {
-            ui.toast(getString(R.string.bus_info, line, towards, ago(b)))
+    /** A live bus on the map. A [faded] one is not the one to take. */
+    private class Shown(val bus: Bus, val line: String, val towards: String, val faded: Boolean = false)
+
+    /** Puts live buses on the map, and into words for screen readers, which cannot reach what is drawn there. */
+    private fun showBuses(buses: List<Shown>) {
+        map.vehicles = buses.map { b ->
+            MapView.Marker(b.bus.point, ui.live, b.line, icon = busIcon, ink = ui.onLive, faded = b.faded) {
+                ui.toast(getString(R.string.bus_info, b.line, b.towards, ago(b.bus)))
+            }
         }
+        if (buses.isEmpty()) {
+            map.contentDescription = getString(R.string.map)
+            return
+        }
+        val named = buses.sortedBy { it.faded }.take(5).map { b ->
+            val stop = if (::net.isInitialized) net.stopWithCode(b.bus.nearStop) else null
+            if (stop == null) getString(R.string.map_bus_somewhere, b.line, ago(b.bus)) else getString(R.string.map_bus, b.line, stopName(stop), ago(b.bus))
+        }
+        val more = if (buses.size > named.size) listOf(getString(R.string.map_more, buses.size - named.size)) else emptyList()
+        map.contentDescription = getString(R.string.map_buses, (named + more).joinToString("; "))
+    }
 
     /** Ask IETT where a line's buses are. The answer is dropped if the screen has changed since. */
     private fun fetchBuses(line: String, then: (Result<List<Bus>>) -> Unit) {
@@ -1159,6 +1222,11 @@ class MainActivity : Activity() {
     private companion object {
         const val MAP_OFFERED = "map offered"
         const val MAP_THEME = "map theme"
+        const val EXPIRY_READ = "expiry read"
+
+        // What a live line shows when it is not about a bus. See Live.stage for the other numbers.
+        const val LOADING = -2
+        const val NONE = -1
 
         // The parts of a trip that outlive the screen.
         const val TRIP = "trip"
