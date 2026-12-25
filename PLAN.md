@@ -15,14 +15,17 @@ What is still to do is in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 | Transport | IETT buses, metro, Marmaray, ferries. No tram, funicular, cable car, minibus or dolmuş |
 | Map | Online OpenStreetMap tiles, cached on the phone. Optional offline map of central Istanbul (26 MB download from BBBike), offered on the first start and in Settings. Light or dark, by default like the phone; the dark one is the same map, recoloured |
 | Place search | A list of about 146,000 places ships in the app. A button searches online with Photon; text is sent only when it is tapped |
+| Walking | Along the streets of OpenStreetMap, which ship in the app. No way on foot means no walk. Hills and stairs do not count |
+| Following a trip | By GPS, only after a tap on "Start trip alerts" and only until arrival. On a ride the place counts, not the clock; without a position, as in the metro, the timetable does |
 | Language | English interface; stop and line names stay in Turkish |
-| Old timetables | Use the freshest source that works. If it fails, use the older data and mark times as approximate |
+| Old timetables | Use the freshest source that works. If it fails, use the older data and mark times as approximate. When a timetable has ended, say so once and not on every route |
+| Privacy | Saved and recent trips stay on the phone, and "my location" is saved without its position. IBB is asked about lines, never about a place |
 
 ## Data sources (checked 19 December 2026)
 
 | Data | Source | State |
 |---|---|---|
-| Live buses | IBB `SeferGerceklesme.asmx`, `GetHatOtoKonum_json` | Works without a key. Line 500T returned 35 buses, the newest position seconds old. Limited: on 25 December 2026 it refused with "Rate limit exceeded" after 100 requests in about five minutes, so the app asks once a minute |
+| Live buses | IBB `SeferGerceklesme.asmx`, `GetHatOtoKonum_json` | Works without a key. Line 500T returned 35 buses, the newest position seconds old. Limited: on 25 December 2026 it refused with "Rate limit exceeded" after 100 requests in about five minutes, so the app asks about each line once a minute, and about 12 lines a minute at most. It answers only by line: no service for all arrivals at a stop was found |
 | Bus timetable | IBB open data, `iett-gtfs-verisi` | Published March 2026, valid to 31 December 2026 |
 | Metro timetable | Metro Istanbul API, `GetTimeTable` | Works without a key |
 | Şehir Hatları ferries | Pages on sehirhatlari.istanbul | Winter timetable, valid to 27 June 2027 |
@@ -31,6 +34,7 @@ What is still to do is in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 | Marmaray, M11 | TCDD's public station and travel time files | Stations and travel times only. The timetable API needs authorization, so it is not used; departures are approximate |
 | Metro, Marmaray and metrobüs tracks | OpenStreetMap route relations | All mapped in both directions; one short metrobüs ride at Avcılar is not, and comes from IETT's lines. Ferries are drawn straight |
 | Bus roads | IBB open data, `iett-hat-guzergahlari` | Published March 2026. One line on the map for each route code of the timetable. Covers 99.7% of the rides between stops; the rest are drawn straight. On 25 December 2026, moving buses on eleven busy lines were a median of 4 m from it. Its metrobüs lines have mistakes, so those come from OpenStreetMap |
+| Streets for walking | OpenStreetMap, as one file for the Marmara region from OpenStreetMap France | 319,190 junctions and 460,021 pieces of street within reach of a stop, without motorways and private roads. 15 of 14,326 stops are not near a street and keep straight lines |
 | Fallback for metro, Marmaray and ferries | IBB open data, `public-transport-gtfs-data` | Expired 31 December 2024 |
 
 Known problems in the data:
@@ -94,9 +98,20 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - Walking is shown in minutes. Up to 4 km, walking all the way is offered if it arrives at most 10 minutes after the fastest ride.
 - **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 25 December 2026.
 
+### 9. Real streets, a useful first screen, and a companion
+
+- Walks follow streets. Before, they were straight lines, and 3,097 pairs of stops up to 1.5 km apart had over 300 m of water between them. Now 1,430 of 102,188 links between stops are gone: those across water, and some across highways where the map has no crossing.
+- A stop counts as near up to 1.5 km of street. Walking all the way is offered up to about 2 km, and up to 5.2 km of street if it is at most 10 minutes slower.
+- The first screen shows saved and recent trips, already calculated, and up to five stops nearby with what comes next. The two nearest stations or piers always have a place there.
+- Trip alerts say when to leave, to get off and to change. "Get off at the next stop" comes after the stop before it. A later trip can have one reminder, 10 minutes before leaving.
+- New permissions: notifications, a service that uses the location while a trip is followed, keeping the phone awake for that time, and exact alarms for the reminder.
+- Measured on the PC: planning all over the city takes a median of 56 ms instead of 48, and a trip of 2.5 km 17 ms instead of 8. The streets take 27 MB of memory and load in 63 ms. The app file grew from 3.5 to 5.7 MB. In 60 real trips played through on time, 10 minutes late and without GPS, all 465 rides had their alert to get off in the right place.
+- **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 25 December 2026.
+
 ## Risks
 
-- The bus timetable ends on 31 December 2026. After that the app keeps using it, marked as approximate, until IBB publishes a new one and the builder is run again.
+- The bus timetable ends on 31 December 2026. After that the app keeps using it and says so, until IBB publishes a new one and the builder is run again.
+- Some phone makers stop apps in the background, and with them the trip alerts. The notification that stays is the best protection.
 - Operator websites can change and break the builder. The older data then takes over for that operator.
 - IBB can change or limit its live service. Timetables and routes still work without it.
 - The offline map covers 40.90 to 41.27 north and 28.66 to 29.27 east. About a quarter of the stops, such as Silivri, Şile and Gebze, lie outside it and use the online map.

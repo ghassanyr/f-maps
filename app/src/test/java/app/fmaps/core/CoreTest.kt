@@ -398,6 +398,27 @@ class StopsTest {
         assertEquals(listOf(a, metro), found(2))
         assertEquals(listOf(a, b, c, metro), found(5))
     }
+
+    /** The ride from the fourth stop to the last, planned for 10:03. */
+    private fun ride() = Router(net).plan(toy.stops[3], toy.stops[5], day, at(10, 0)).first { it.rides.isNotEmpty() }.rides[0]
+
+    @Test fun theBusThatCanStillBeCaught() {
+        val buses = listOf(bus(1), bus(2)) // in ten and in five minutes
+        fun caught(ready: Int) = stops.catch(ride(), buses, day, now, ready).let { (it.mine?.seconds ?: -1) / 60 to (it.missed?.seconds ?: -1) / 60 }
+        assertEquals(5 to 0, caught(0))
+        assertEquals(5 to 0, caught(6 * 60)) // a minute short: hurry
+        assertEquals(10 to 5, caught(8 * 60))
+        assertEquals(0 to 10, caught(20 * 60))
+    }
+
+    @Test fun theLiveBusOfAPlannedRide() {
+        fun due(vararg buses: Bus) = stops.due(ride(), buses.toList(), day, now)?.let { it.seconds / 60 }
+        assertEquals(at(10, 3), ride().start)
+        assertEquals(5, due(bus(1), bus(2)))
+        assertEquals(10, due(bus(1)))
+        assertEquals(null, due(bus(0))) // twelve minutes late: more likely the next one
+        assertEquals(null, due())
+    }
 }
 
 class LiveTest {
@@ -422,6 +443,140 @@ class LiveTest {
     @Test fun anEmptyListIsFineAndAnErrorPageIsNot() {
         assertTrue(Live.parse("<GetHatOtoKonum_jsonResult>[]</GetHatOtoKonum_jsonResult>").isEmpty())
         assertTrue(runCatching { Live.parse("<html>down</html>") }.isFailure)
+    }
+}
+
+/** Two rides with a change: from the first stop to the fourth, then from a stop 200 metres on to the last. Nothing here is real but the clock. */
+class FollowTest {
+    private val toy = Toy()
+    private val first = listOf(0, 1000, 2000, 3000).map(toy::stop)
+    private val second = listOf(3200, 4200, 5200).map(toy::stop)
+    private val net: Network
+    private val journey: Journey
+    private val goal: Point
+
+    init {
+        toy.line(first, listOf(0, 3, 6, 9), 610 to ALL, 625 to ALL)
+        toy.line(second, listOf(0, 3, 6), 625 to ALL, 640 to ALL)
+        net = toy.build()
+        goal = Point(41.0, 29.0 + 5500 / 83_900.0)
+        journey = Router(net).plan(east(-300), goal, SATURDAY, at(10, 0)).first { it.rides.size == 2 }
+        // Leaves at 10:04:20, rides 10:10-10:19, walks 200 m, rides 10:25-10:31, walks 300 m.
+        assertEquals(listOf(at(10, 10), at(10, 25)), journey.rides.map { it.start })
+    }
+
+    private fun east(metres: Int) = Point(41.0, 29.0 + metres / 83_900.0)
+    private fun follow() = Follow(net, Board(net), journey, SATURDAY, goal)
+
+    private class Alarm(val alert: Follow.Alert, val second: Int, val state: Follow.State)
+
+    /** Follows from 10:00 on, every ten seconds, while [place] says where the phone is, in metres east of the first stop. */
+    private fun run(f: Follow = follow(), from: Int = at(10, 0), place: (Int) -> Double?): List<Alarm> {
+        val out = ArrayList<Alarm>()
+        var fix: Fix? = null
+        for (s in from..at(11, 30) step 10) {
+            place(s)?.let { fix = Fix(Point(41.0, 29.0 + it / 83_900.0), s, 10f) }
+            val state = f.at(s, fix)
+            state.alert?.let { out += Alarm(it, s, state) }
+            if (state.step == Follow.Step.ARRIVED) break
+        }
+        return out
+    }
+
+    /** Someone who does as planned, on a first bus that is [late] seconds late and a second one that leaves at [then]. */
+    private fun traveller(late: Int, then: Int): (Int) -> Double = { s ->
+        fun part(from: Int, to: Int, a: Double, b: Double) = a + (b - a) * ((s - from).toDouble() / (to - from)).coerceIn(0.0, 1.0)
+        when {
+            s < at(10, 10) + late -> part(at(10, 4) + 20, at(10, 10), -300.0, 0.0)
+            s < at(10, 19) + late + 30 -> part(at(10, 10) + late, at(10, 19) + late, 0.0, 3000.0)
+            s < then -> part(at(10, 19) + late + 30, at(10, 23) + late, 3000.0, 3200.0)
+            s < then + 6 * 60 + 30 -> part(then, then + 6 * 60, 3200.0, 5200.0)
+            else -> part(then + 6 * 60 + 30, then + 12 * 60, 5200.0, 5500.0)
+        }
+    }
+
+    private val all = listOf(Follow.Alert.LEAVE, Follow.Alert.GET_OFF, Follow.Alert.CHANGE, Follow.Alert.GET_OFF)
+
+    @Test fun asPlanned() {
+        val found = run(place = traveller(0, at(10, 25)))
+        assertEquals(all, found.map { it.alert })
+        assertTrue(found[0].second in journey.start - 60..journey.start - 50)
+        assertTrue("${found[1].second - at(10, 16)}", found[1].second in at(10, 16)..at(10, 18)) // between the last two stops
+        assertEquals("L1" to at(10, 25), found[2].state.next!!.let { it.line.name to it.time })
+        assertTrue(found[3].second in at(10, 28)..at(10, 30))
+        assertTrue(found.drop(1).all { it.state.known })
+    }
+
+    @Test fun aLateBusDelaysTheAlertAndTheChange() {
+        val found = run(place = traveller(600, at(10, 40)))
+        assertEquals(all, found.map { it.alert })
+        // The timetable has the bus at the last stop at 10:19. It gets there ten minutes later.
+        assertTrue("${found[1].second - at(10, 26)}", found[1].second in at(10, 26)..at(10, 28))
+        // The bus at 10:25 is gone; the next one leaves at 10:40.
+        assertEquals("L1" to at(10, 40), found[2].state.next!!.let { it.line.name to it.time })
+        assertTrue(found[3].second in at(10, 43)..at(10, 45))
+    }
+
+    @Test fun withoutAPositionTheTimetableSpeaks() {
+        val found = run { null }
+        assertEquals(all, found.map { it.alert })
+        assertTrue("${found[1].second - at(10, 19)}", found[1].second in at(10, 16)..at(10, 18))
+        assertTrue(found.drop(1).none { it.state.known })
+    }
+
+    @Test fun aPositionThatIsLostOnTheWayKeepsItsDelay() {
+        val place = traveller(300, at(10, 40))
+        val found = run { s -> place(s).takeIf { s < at(10, 18) || s > at(10, 30) } } // five minutes late, then nothing
+        val off = found.first { it.alert == Follow.Alert.GET_OFF }
+        assertTrue("${off.second - at(10, 24)}", off.second in at(10, 21)..at(10, 23))
+        assertFalse(off.state.known)
+        assertEquals(all, found.map { it.alert })
+    }
+
+    @Test fun startedOnTheBus() {
+        val found = run(from = at(10, 13), place = traveller(0, at(10, 25)))
+        assertEquals(all.drop(1), found.map { it.alert }) // "leave" would be nonsense by now
+        val state = follow().at(at(10, 13), Fix(east(1000), at(10, 13), 10f))
+        assertEquals(Follow.Step.RIDE, state.step)
+        assertEquals(2, state.stops)
+        assertEquals(6 * 60, state.seconds)
+    }
+
+    @Test fun waitingIsNotRiding() {
+        // Still at the stop, long after the bus should have left: no bus came, and nobody got on.
+        val f = follow()
+        val found = run(f) { s -> traveller(0, at(10, 25))(minOf(s, at(10, 10))) }
+        assertEquals(listOf(Follow.Alert.LEAVE), found.map { it.alert })
+        val state = follow().run { (at(10, 0)..at(10, 15) step 10).map { at(it, Fix(if (it < at(10, 9)) east(-300) else east(0), it, 10f)) } }.last()
+        assertEquals(Follow.Step.WAIT, state.step)
+        assertEquals("L0" to at(10, 25), state.next!!.let { it.line.name to it.time })
+    }
+
+    @Test fun walkingAlongTheWayOfTheBusIsNotRiding() {
+        // From a place 600 m along the line back to the first stop, at walking speed.
+        val f = follow()
+        val steps = (at(10, 4)..at(10, 9) step 10).map { f.at(it, Fix(east(600 - (it - at(10, 4)) * 115 / 100), it, 10f)).step }
+        assertFalse(Follow.Step.RIDE in steps)
+    }
+
+    @Test fun aRoughOrOldPositionDoesNotCount() {
+        val f = follow()
+        assertFalse(f.at(at(10, 8), Fix(east(0), at(10, 8), 900f)).known)
+        assertFalse(f.at(at(10, 9), Fix(east(0), at(10, 7), 10f)).known)
+        assertTrue(f.at(at(10, 9), Fix(east(-200), at(10, 9), 10f)).known)
+    }
+
+    @Test fun theLiveBusMovesTheTimeToLeave() {
+        val f = follow()
+        val later = journey.start + 240
+        val at = (at(10, 0)..at(10, 20) step 10).first { f.at(it, null, leave = later).alert == Follow.Alert.LEAVE }
+        assertTrue(at in later - 60..later - 50)
+    }
+
+    @Test fun aJourneyAsNumbers() {
+        assertEquals(journey, unpackJourney(journey.pack()))
+        val walk = Journey(listOf(Walk(null, null, 100, 5, 90)))
+        assertEquals(walk, unpackJourney(walk.pack()))
     }
 }
 
@@ -638,6 +793,91 @@ class RealNetworkTest {
         val found = Live.coming(net, ride, listOf(bus), now, emptyList()).single()
         assertEquals(10, found.stops)
         assertTrue("${found.seconds} s", found.seconds in 7 * 60..10 * 60)
+    }
+
+    /** Where someone is who makes a journey as planned, only [late] seconds later from the first ride on. */
+    private fun whereabouts(j: Journey, from: Point, late: Int, second: Int): Point {
+        fun along(path: List<Point>, part: Double): Point {
+            val steps = path.zipWithNext { a, b -> a.metresTo(b) }
+            var left = steps.sum() * part.coerceIn(0.0, 1.0)
+            for ((i, step) in steps.withIndex()) {
+                if (left <= step && step > 0) return Point(path[i].lat + (path[i + 1].lat - path[i].lat) * left / step, path[i].lon + (path[i + 1].lon - path[i].lon) * left / step)
+                left -= step
+            }
+            return path.last()
+        }
+        var last = from
+        var rides = 0
+        for (l in j.legs) {
+            val then = second - if (rides > 0 || l is Ride) late else 0
+            if (then < l.start) return last
+            when (l) {
+                is Walk -> {
+                    if (then < l.end) return along(l.path, (then - l.start).toDouble() / (l.end - l.start))
+                    last = l.path.last()
+                }
+                is Ride -> {
+                    rides++
+                    fun time(at: Int) = l.start + net.offset(l.trip, at) - net.offset(l.trip, l.board)
+                    for (at in l.board until l.alight) if (then < time(at + 1)) return along(net.path(at, at + 1), (then - time(at)).toDouble() / (time(at + 1) - time(at)))
+                    last = net.stopPoint[net.patternStops[l.alight]]
+                }
+            }
+        }
+        return last
+    }
+
+    @Test fun theCompanionOnRealTrips() {
+        val random = java.util.Random(5)
+        val used = (0 until net.stopCount).filter { net.callsFrom[it + 1] - net.callsFrom[it] > 5 }
+        val board = Board(net)
+        val problems = ArrayList<String>()
+        var trips = 0
+        var rides = 0
+        while (trips < 60) {
+            val from = net.stopPoint[used[random.nextInt(used.size)]]
+            val to = net.stopPoint[used[random.nextInt(used.size)]]
+            if (from.metresTo(to) !in 3000.0..20000.0) continue
+            val j = router.plan(from, to, monday, at(9, 0) + random.nextInt(36_000)).firstOrNull { it.rides.isNotEmpty() } ?: continue
+            trips++
+            for ((late, positions) in listOf(0 to true, 600 to true, 0 to false)) {
+                val follow = Follow(net, board, j, monday, to)
+                val alerts = ArrayList<Pair<Follow.Alert, Int>>()
+                for (s in j.start - 120..j.end + late + 600 step 10) {
+                    val fix = if (positions) Fix(whereabouts(j, from, late, s), s, 15f) else null
+                    follow.at(s, fix).alert?.let { alerts += it to s }
+                }
+                val wanted = listOf(Follow.Alert.LEAVE) + j.rides.indices.flatMap { listOfNotNull(Follow.Alert.GET_OFF, Follow.Alert.CHANGE.takeIf { _ -> it < j.rides.size - 1 }) }
+                val name = "${if (positions) "$late s late" else "no GPS"}: ${describe(j)}"
+                if (alerts.map { it.first } != wanted) problems += "$name: ${alerts.map { "${it.first} ${clock(it.second)}" }}"
+                else alerts.filter { it.first == Follow.Alert.GET_OFF }.zip(j.rides).forEach { (alert, ride) ->
+                    rides++
+                    // Never after the stop, and not long before it: on the last stretch, or at most three minutes ahead.
+                    val before = ride.start + net.offset(ride.trip, ride.alight - 1) - net.offset(ride.trip, ride.board)
+                    val there = ride.end + late
+                    if (alert.second > there || alert.second < minOf(before + late, there - 180) - 20) {
+                        problems += "$name: get off at ${clock(there)}, said at ${clock(alert.second)}"
+                    }
+                }
+            }
+        }
+        println("FOLLOW $trips trips, $rides rides, ${problems.size} problems")
+        problems.take(12).forEach { println("FOLLOW   $it") }
+        assertTrue(problems.size <= 3)
+    }
+
+    @Test fun whatComesToARealStop() {
+        val stops = Stops(net, Board(net))
+        val began = System.nanoTime()
+        val near = stops.worthwhile(router.stopsNear(stopAt("Taksim"), 690.0), monday, at(18, 0), 5)
+        println("STOPS (${(System.nanoTime() - began) / 1_000_000} ms) " + near.map { n -> "${net.stopName[n.stop]} ${n.metres} m: " + n.services.take(3).map { "${net.lines[it.line].name} ${clock(it.calls.first { c -> c.time >= at(18, 0) }.time)}" } })
+        assertEquals(5, near.size)
+        assertTrue(near.zipWithNext().all { (a, b) -> a.metres <= b.metres })
+        assertTrue(near.any { n -> n.services.any { net.lines[it.line].name == "M2" } })
+        // The same departures as in the timetable of the line.
+        val stop = net.stopCode.indexOf("220411") // Köşk
+        val service = stops.services(stop, LocalDate.of(2026, 12, 25), at(19, 0)).first { net.lines[it.line].name == "11H" }
+        assertEquals("19:09", clock(service.calls.first { it.time >= at(19, 0) }.time))
     }
 
     private val places by lazy { Places(File("src/main/assets/places.bin").readBytes()) }

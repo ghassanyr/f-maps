@@ -5,7 +5,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
+import android.app.NotificationManager
 import android.app.TimePickerDialog
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.location.LocationRequest
@@ -29,7 +31,6 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import app.fmaps.core.Board
 import app.fmaps.core.Bus
-import app.fmaps.core.Coming
 import app.fmaps.core.Journey
 import app.fmaps.core.Line
 import app.fmaps.core.Live
@@ -52,13 +53,11 @@ import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.Executors
 
-private val ISTANBUL = ZoneId.of("Europe/Istanbul")
 private const val REFRESH_MS = 60_000L
 private const val UPDATE_MS = 15_000L
 private const val RELOCATE_MS = 120_000L
@@ -70,9 +69,6 @@ private const val CARD_LINES = 3
 
 /** Seconds before a journey begins from which on its live buses are of use. */
 private const val LIVE_AHEAD = 1800
-
-/** Someone in a hurry gains this many seconds on the way to the stop. */
-private const val HURRY = 60
 
 class MainActivity : Activity() {
     private enum class End { FROM, TO }
@@ -89,6 +85,7 @@ class MainActivity : Activity() {
     private lateinit var places: Places
     private lateinit var board: Board
     private lateinit var stops: Stops
+    private lateinit var words: Words
 
     private val trips by lazy { Trips(getPreferences(MODE_PRIVATE).getString(TRIPS, "").orEmpty()) }
 
@@ -203,14 +200,23 @@ class MainActivity : Activity() {
                     router = it.router
                     board = it.board
                     stops = Stops(net, board)
+                    words = Words(this, net)
                     places = it.places
                     val trip = pending
                     pending = null
-                    if (trip == null) openTab(0) else restore(trip)
+                    val outing = Outing.of(intent.extras)?.takeIf { trip == null && intent.action == Outing.OPEN && !it.over }
+                    if (outing != null) openOuting(outing) else if (trip == null) openTab(0) else restore(trip)
                     offerMap()
                 }.onFailure { e -> message(getString(R.string.load_failed, e.message)) }
             }
         }
+    }
+
+    /** A tap on a notification while the app is open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (::router.isInitialized && intent.action == Outing.OPEN) Outing.of(intent.extras)?.let(::openOuting)
     }
 
     override fun onStart() {
@@ -241,30 +247,21 @@ class MainActivity : Activity() {
         out.putBundle(TRIP, pending ?: Bundle().apply {
             putInt(TAB, tab)
             putString(LINE_QUERY, lineQuery)
-            putBundle(FROM, from?.let(::pack))
-            putBundle(TO, to?.let(::pack))
+            putBundle(FROM, from?.let(Outing::pack))
+            putBundle(TO, to?.let(Outing::pack))
             putString(LEAVE_AT, leaveAt?.toString())
             if (journeys != null) putString(PLANNED_FOR, plannedFor.toString())
             putIntArray(OPEN, open?.let(::ridesOf))
         })
     }
 
-    private fun pack(p: Place) = Bundle().apply {
-        putString(NAME, p.name)
-        putDouble(LAT, p.point.lat)
-        putDouble(LON, p.point.lon)
-        putBoolean(MINE, p.mine)
-    }
-
-    private fun unpack(b: Bundle) = Place(b.getString(NAME, ""), Point(b.getDouble(LAT), b.getDouble(LON)), b.getBoolean(MINE))
-
     /** Tells one journey from another. */
     private fun ridesOf(j: Journey) = j.rides.flatMap { listOf(it.pattern, it.trip, it.board, it.alight) }.toIntArray()
 
     /** Planning again for the same time finds the same journeys, so the one that was open can be opened again. */
     private fun restore(trip: Bundle) {
-        from = trip.getBundle(FROM)?.let(::unpack)
-        to = trip.getBundle(TO)?.let(::unpack)
+        from = trip.getBundle(FROM)?.let(Outing::unpack)
+        to = trip.getBundle(TO)?.let(Outing::unpack)
         leaveAt = trip.getString(LEAVE_AT)?.let(LocalDateTime::parse)
         lineQuery = trip.getString(LINE_QUERY, "")
         here = listOfNotNull(from, to).firstOrNull { it.mine }?.point
@@ -281,6 +278,24 @@ class MainActivity : Activity() {
             val rides = trip.getIntArray(OPEN)
             val before = journeys?.firstOrNull { rides != null && ridesOf(it).contentEquals(rides) }
             if (before != null) push { journeyScreen(before) } else replan()
+        }
+    }
+
+    /** Shows the steps of a journey from a notification. Behind it are the routes for the same trip, which renew themselves. */
+    private fun openOuting(outing: Outing) {
+        from = outing.from
+        to = outing.to
+        leaveAt = null
+        val turn = ++planning
+        worker.execute {
+            val j = router.withPaths(outing.journey, outing.from.point, outing.to.point)
+            main.post {
+                if (isDestroyed || turn != planning) return@post
+                journeys = listOf(j)
+                plannedFor = outing.day.atStartOfDay()
+                openResults()
+                push { journeyScreen(j) }
+            }
         }
     }
 
@@ -512,14 +527,12 @@ class MainActivity : Activity() {
                     made == null -> getString(R.string.searching)
                     j == null -> getString(R.string.trip_none)
                     j.rides.isEmpty() -> getString(R.string.walk_only) + " · " + minutes(j.end - j.start)
-                    else -> getString(R.string.trip_times, leaveIn(j.start - second), clock(j.end))
+                    else -> getString(R.string.trip_times, words.leaveIn(j.start - second), clock(j.end))
                 }
             }
             arrivals?.update()
         }
     }
-
-    private fun leaveIn(wait: Int) = if (wait < 60) getString(R.string.leave_now) else getString(R.string.leave_in, minutes(wait / 60 * 60))
 
     private fun titleOf(trip: Trip) = when {
         trip.saved -> getString(R.string.trip_saved, trip.name)
@@ -864,8 +877,7 @@ class MainActivity : Activity() {
     private fun position(then: (Point?) -> Unit): Boolean {
         if (!mayLocate()) return false
         val manager = getSystemService(LocationManager::class.java)
-        val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-            .firstOrNull { it in manager.allProviders && manager.isProviderEnabled(it) } ?: return false
+        val provider = whereabouts(manager) ?: return false
         // The default quality would leave GPS off.
         val request = LocationRequest.Builder(0).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).setDurationMillis(30_000).build()
         manager.getCurrentLocation(provider, request, null, mainExecutor) { spot ->
@@ -894,6 +906,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
+        if (code == FOLLOW || code == REMIND) return allowed(code)
         if (code != 1) return
         val end = locatingFor
         locatingFor = null
@@ -901,13 +914,42 @@ class MainActivity : Activity() {
         else if (end != null) locate(end) else if (::router.isInitialized) draw()
     }
 
+    // ------------------------------------------------------------ following a trip
+
+    /** What the button for alerts was tapped for, while Android asks for permission. */
+    private var wanted: Outing? = null
+
+    private fun mayNotify() = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    private fun ask(outing: Outing, code: Int) {
+        wanted = outing
+        val missing = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= 33 && !mayNotify()) missing += Manifest.permission.POST_NOTIFICATIONS
+        if (code == FOLLOW && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            missing += listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (missing.isEmpty()) allowed(code) else requestPermissions(missing.toTypedArray(), code)
+    }
+
+    private fun allowed(code: Int) {
+        val outing = wanted ?: return
+        wanted = null
+        when {
+            !mayNotify() -> ui.toast(getString(R.string.follow_needs_notices))
+            code == REMIND -> Reminder.set(this, outing)
+            !mayLocate() -> ui.toast(getString(R.string.follow_needs_location))
+            else -> {
+                if (Reminder.isSet(this, outing)) Reminder.cancel(this)
+                FollowService.start(this, outing)
+            }
+        }
+        main.postDelayed({ update?.invoke() }, 300) // the service needs a moment to begin
+    }
+
     // ------------------------------------------------------------ journeys
 
-    private fun clock(seconds: Int): String = "%02d:%02d".format(seconds / 3600 % 24, seconds / 60 % 60)
-    private fun minutes(seconds: Int): String {
-        val m = (seconds + 30) / 60
-        return if (m == 0) getString(R.string.under_a_minute) else if (m < 60) getString(R.string.minutes, m) else getString(R.string.hours, m / 60, m % 60)
-    }
+    private fun clock(seconds: Int) = words.clock(seconds)
+    private fun minutes(seconds: Int) = words.minutes(seconds)
 
     private fun date(d: Int): LocalDate = LocalDate.of(d / 10000, d / 100 % 100, d % 100)
 
@@ -947,8 +989,8 @@ class MainActivity : Activity() {
             1 -> getString(R.string.no_change)
             else -> resources.getQuantityString(R.plurals.changes, j.rides.size - 1, j.rides.size - 1)
         }
-        if (j.rides.isEmpty()) facts += distance(j.walkMetres)
-        else if (j.walkMetres > 0) facts += getString(R.string.walking, minutes(j.walkTime), distance(j.walkMetres))
+        if (j.rides.isEmpty()) facts += words.distance(j.walkMetres)
+        else if (j.walkMetres > 0) facts += getString(R.string.walking, minutes(j.walkTime), words.distance(j.walkMetres))
         lines.filter { it.approximate }.map { it.name }.distinct().takeIf { it.isNotEmpty() }
             ?.let { facts += getString(R.string.approximate, it.joinToString(", ")) }
         return ui.card(marked) { push { journeyScreen(j) } }.apply {
@@ -972,9 +1014,6 @@ class MainActivity : Activity() {
         return getString(R.string.if_missed, next.line.name, about + clock(next.time) + later)
     }
 
-    private fun distance(metres: Int) =
-        if (metres < 1000) getString(R.string.metres, (metres + 5) / 10 * 10) else getString(R.string.km, metres / 1000.0)
-
     /**
      * A bus ride on the screen, the place of its leg in the journey, and the line of text for its live bus.
      * [stage] is what a screen reader said last.
@@ -997,6 +1036,14 @@ class MainActivity : Activity() {
             plan()
         }
         list.addView(later, ui.spaced(8))
+        val a = from
+        val b = to
+        val outing = if (a == null || b == null || j.rides.isEmpty()) null else Outing(j, day, a, b)
+        var tapped: () -> Unit = {}
+        val alerts = ui.button("") { tapped() }
+        val alertsHint = ui.text(getString(R.string.follow_hint), 13f, ui.muted)
+        list.addView(alerts, ui.spaced(8))
+        list.addView(alertsHint, ui.spaced(4))
 
         val liveRows = ArrayList<LiveRow>()
         var ridden = 0
@@ -1005,8 +1052,8 @@ class MainActivity : Activity() {
                 is Walk -> {
                     val change = ridden in 1 until j.rides.size
                     list.addView(ui.step(ui.muted, dashed = true).apply {
-                        addView(ui.text(walkTitle(leg, change), 15f, ui.ink, bold = change))
-                        addView(ui.text("${distance(leg.metres)} · ${minutes(leg.end - leg.start)}", 13f, ui.muted))
+                        addView(ui.text(words.walkTitle(leg, change, to?.name ?: getString(R.string.destination)), 15f, ui.ink, bold = change))
+                        addView(ui.text("${words.distance(leg.metres)} · ${minutes(leg.end - leg.start)}", 13f, ui.muted))
                     }, ui.spaced(10))
                 }
                 is Ride -> {
@@ -1069,6 +1116,25 @@ class MainActivity : Activity() {
             status.visibility = if (j.rides.isEmpty()) View.GONE else View.VISIBLE
             later.visibility = if (j.rides.isEmpty() || wait > -60) View.GONE else View.VISIBLE
 
+            val following = outing?.same(FollowService.active) == true
+            val soonEnough = wait < LIVE_AHEAD
+            val reminded = outing != null && Reminder.isSet(this, outing)
+            alerts.visibility = if (outing == null || second > j.end) View.GONE else View.VISIBLE
+            alertsHint.visibility = if (alerts.visibility == View.VISIBLE && soonEnough && !following) View.VISIBLE else View.GONE
+            if (outing != null) {
+                alerts.text = when {
+                    following -> getString(R.string.follow_stop)
+                    soonEnough -> getString(R.string.follow_start)
+                    reminded -> getString(R.string.remind_cancel, clock(j.start - Reminder.AHEAD))
+                    else -> getString(R.string.remind)
+                }
+                tapped = {
+                    if (following) FollowService.stop(this) else if (soonEnough) ask(outing, FOLLOW)
+                    else if (reminded) Reminder.cancel(this) else ask(outing, REMIND)
+                    main.postDelayed({ update?.invoke() }, 300)
+                }
+            }
+
             val mines = HashSet<Bus>()
             for (row in liveRows) {
                 val line = net.line(row.ride.pattern).name
@@ -1079,13 +1145,12 @@ class MainActivity : Activity() {
                 val text = if (!soon()) getString(R.string.live_later)
                 else if (buses == null) getString(if (failed) R.string.live_failed else R.string.live_loading)
                 else {
-                    val coming = Live.coming(net, row.ride, buses, now(), starts(row.ride, day, second))
-                    val ready = ready(j, row.leg, second, anyTime)
-                    val mine = coming.firstOrNull { it.seconds >= ready - HURRY }
+                    val found = stops.catch(row.ride, buses, day, now(), ready(j, row.leg, second, anyTime))
+                    val mine = found.mine
                     if (mine != null && second <= row.ride.end) mines += mine.bus
                     stage = if (mine == null) NONE else Live.stage(mine.seconds)
-                    val missed = coming.lastOrNull { it.seconds < ready - HURRY }.takeIf { anyTime && row === liveRows[0] && row.leg <= 1 }
-                    if (mine == null && failed) getString(R.string.live_failed) else approach(line, mine, missed)
+                    val missed = found.missed.takeIf { anyTime && row === liveRows[0] && row.leg <= 1 }
+                    if (mine == null && failed) getString(R.string.live_failed) else words.approach(line, mine, missed, now())
                 }
                 ui.update(row.view, text, matters = stage != row.stage && stage != LOADING)
                 row.stage = stage
@@ -1099,25 +1164,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Where a walk leads. Two stops on both sides of a road often share one name; the direction on their signs differs. */
-    private fun walkTitle(leg: Walk, change: Boolean): String {
-        val a = leg.from
-        val b = leg.to
-        if (!change || a == null || b == null) {
-            return getString(R.string.walk_to, b?.let { stopName(it) } ?: to?.name ?: getString(R.string.destination))
-        }
-        val twins = stopName(a) == stopName(b) && net.stopMode[a] == Mode.BUS && net.stopMode[b] == Mode.BUS
-        return if (twins && net.stopNote[b] != "" && net.stopNote[a] != net.stopNote[b]) getString(R.string.change_same_name, net.stopNote[b])
-        else getString(R.string.change_walk, stopName(b))
-    }
-
     private fun stopName(stop: Int) = net.stopName[stop]
-
-    /** The next departures of a ride's line from its first stop, in seconds from now. A bus may be up to two minutes late to leave. */
-    private fun starts(ride: Ride, day: LocalDate, second: Int): List<Int> {
-        val first = net.patternStops[net.stopsFrom[ride.pattern]]
-        return board.next(listOf(ride.pattern), first, day, second - 120, 5).map { it - second }
-    }
 
     /**
      * Seconds until the traveller can be at the stop where a leg begins. Someone who has not left yet and
@@ -1131,26 +1178,6 @@ class MainActivity : Activity() {
             before == null -> 0
             else -> minOf(planned, before.end - before.start)
         }.coerceAtLeast(0)
-    }
-
-    /** Where [mine] is, the first bus that the traveller can catch, and when the one before it passes. */
-    private fun approach(line: String, mine: Coming?, missed: Coming?): String {
-        val text = if (mine == null) getString(R.string.live_none) else {
-            val seen = ago(mine.bus)
-            val left = minutes(mine.seconds)
-            val soon = mine.seconds < 60
-            when {
-                mine.stops == 0 && mine.waiting && !soon -> getString(R.string.live_leaves, line, left, seen)
-                mine.stops == 0 -> getString(R.string.live_here, line, seen)
-                soon -> resources.getQuantityString(R.plurals.live_now, mine.stops, mine.stops, line, seen)
-                else -> resources.getQuantityString(R.plurals.live_away, mine.stops, mine.stops, line, left, seen)
-            }
-        }
-        return when {
-            missed == null -> text
-            missed.seconds < 60 -> text + "\n" + getString(R.string.live_earlier_now)
-            else -> text + "\n" + getString(R.string.live_earlier, minutes(missed.seconds))
-        }
     }
 
     /** Draws a journey, and moves the map to show all of it if [move]. */
@@ -1555,10 +1582,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------ live buses
 
-    private fun ago(b: Bus): String {
-        val s = b.age(now())
-        return if (s < 60) getString(R.string.seconds_ago, s) else getString(R.string.minutes_ago, s / 60)
-    }
+    private fun ago(b: Bus) = words.ago(b, now())
 
     private val busIcon by lazy { ui.markerIcon(Mode.BUS) }
 
@@ -1609,10 +1633,9 @@ class MainActivity : Activity() {
         const val LEAVE_AT = "leave at"
         const val PLANNED_FOR = "planned for"
         const val OPEN = "open"
-        const val NAME = "name"
-        const val LAT = "lat"
-        const val LON = "lon"
-        const val MINE = "mine"
+        // What a permission was asked for.
+        const val FOLLOW = 2
+        const val REMIND = 3
         const val LIGHT_STATUS = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
         val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", java.util.Locale.UK)
         val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK)

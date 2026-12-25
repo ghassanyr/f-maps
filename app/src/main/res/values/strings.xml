@@ -117,6 +117,31 @@
     <string name="started">Started %1$s ago</string>
     <string name="over">Arrival was planned for %1$s</string>
     <string name="find_later">Find a later route</string>
+    <string name="follow_start">Start trip alerts</string>
+    <string name="follow_stop">Stop trip alerts</string>
+    <string name="follow_hint">Follows you by GPS and tells you when to leave, get off and change, also with the phone in your pocket.</string>
+    <string name="remind">Remind me 10 min before</string>
+    <string name="remind_cancel">Reminder at %1$s. Cancel</string>
+    <string name="follow_needs_notices">Allow notifications for f-maps to get alerts.</string>
+    <string name="follow_needs_location">Allow location for f-maps, so that it can tell where to get off.</string>
+    <string name="channel_quiet">Trip in progress</string>
+    <string name="channel_loud">Leave, get off and change</string>
+    <string name="reminder_title">Leave at %1$s</string>
+    <string name="reminder_text">For your trip to %1$s. Tap to see it and to start trip alerts.</string>
+    <string name="follow_begins">Following your trip</string>
+    <string name="follow_stopped">Trip alerts have stopped</string>
+    <string name="follow_stopped_text">Android closed the app. Tap to open the trip and start them again.</string>
+    <string name="follow_take">%1$s at %2$s from %3$s</string>
+    <string name="follow_none">No later departure is known</string>
+    <string name="follow_walk">About %1$s on foot</string>
+    <string name="follow_ride">About %1$s left</string>
+    <string name="follow_ride_clock">About %1$s left, by the timetable. No GPS here.</string>
+    <string name="get_off_next">Get off at the next stop</string>
+    <string name="get_off_now">Get off here</string>
+    <plurals name="get_off_in">
+        <item quantity="one">Get off in %1$d stop</item>
+        <item quantity="other">Get off in %1$d stops</item>
+    </plurals>
     <string name="no_live_rail">Metro, Marmaray and ferries do not publish live positions. Their times come from the timetable.</string>
 
     <string name="live_loading">Looking for live buses…</string>

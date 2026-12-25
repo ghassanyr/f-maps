@@ -83,7 +83,32 @@ class Stops(private val net: Network, private val board: Board) {
                 Live.coming(net, pattern, trip, at, own, now, starts)
             }.sortedBy { it.seconds }
 
+    /** The live buses that are still on their way to a ride, soonest first. */
+    private fun coming(ride: Ride, buses: List<Bus>, date: LocalDate, now: LocalDateTime): List<Coming> {
+        val second = secondOf(date, now)
+        // A bus may be up to two minutes late to leave its first stop.
+        val starts = board.next(listOf(ride.pattern), net.patternStops[net.stopsFrom[ride.pattern]], date, second - 120, 5).map { it - second }
+        return Live.coming(net, ride, buses, now, starts)
+    }
+
+    /** The first bus that someone can catch, and the last one before it, which they cannot. */
+    class Catch(val mine: Coming?, val missed: Coming?)
+
+    /** For someone who can be at the stop in [ready] seconds. In a hurry it takes them a little less. */
+    fun catch(ride: Ride, buses: List<Bus>, date: LocalDate, now: LocalDateTime, ready: Int): Catch {
+        val (missed, mine) = coming(ride, buses, date, now).partition { it.seconds < ready - HURRY }
+        return Catch(mine.firstOrNull(), missed.lastOrNull())
+    }
+
+    /** The live bus that is most likely the one of a planned ride: the closest in time, if it is close enough. */
+    fun due(ride: Ride, buses: List<Bus>, date: LocalDate, now: LocalDateTime): Coming? {
+        val left = ride.start - secondOf(date, now)
+        return coming(ride, buses, date, now).minByOrNull { abs(it.seconds - left) }?.takeIf { abs(it.seconds - left) <= LATE / 2 }
+    }
+
     companion object {
+        private const val HURRY = 60
+
         /** A bus may be this many seconds late and still belong to its departure. */
         const val LATE = 1200
         const val AHEAD = 3600

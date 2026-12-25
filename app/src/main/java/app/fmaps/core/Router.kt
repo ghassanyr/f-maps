@@ -354,8 +354,16 @@ class Router(private val net: Network, private val streets: Streets? = null) {
         val tolerable = soonest + maxOf(1200, (soonest - time) / 2)
         return journeys.filter { j -> j.end <= tolerable && journeys.none { it !== j && beats(it, j) } }
             .sortedWith(compareBy({ it.end }, { it.rides.size }, { -it.start })).take(limit)
-            .map { j -> if (streets == null) j else Journey(j.legs.map { if (it is Walk) it.copy(path = way(it, feet, last, to)) else it }) }
+            .map { j -> if (streets == null) j else withPaths(j, feet, last, to) }
     }
+
+    /** A journey whose walks have no path yet, with the ways along the streets. */
+    fun withPaths(j: Journey, from: Point, to: Point): Journey {
+        return if (streets == null) j else withPaths(j, Feet(from, WALK_FAR_METRES), Feet(to, ACCESS_METRES), to)
+    }
+
+    private fun withPaths(j: Journey, first: Feet, last: Feet, to: Point) =
+        Journey(j.legs.map { if (it is Walk) it.copy(path = way(it, first, last, to)) else it })
 
     /** Where a walk goes, along the streets. */
     private fun way(walk: Walk, first: Feet, last: Feet, to: Point): List<Point> {
