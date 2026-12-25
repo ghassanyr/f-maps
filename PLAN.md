@@ -27,7 +27,7 @@ route between two points with the right vehicles, stops and transfers (aktarma).
 | Turyol, Dentur ferries | Operator websites | Times are on the pages |
 | İDO ferries | None found yet | Only the old feed |
 | Marmaray, M11 | TCDD's public station and travel time files | Stations and travel times only. The timetable API needs authorization, so it is not used; departures are approximate |
-| Metro and Marmaray tracks | OpenStreetMap route relations | All lines mapped in both directions. Buses and ferries are still drawn straight from stop to stop: IETT's feed has no shapes file, and its stop service has no method for route lines |
+| Metro, Marmaray and metrobüs tracks | OpenStreetMap route relations | All mapped in both directions; one short metrobüs ride at Avcılar is not. Other buses and ferries are still drawn straight from stop to stop: IETT's feed has no shapes file, and its stop service has no method for route lines |
 | Fallback for metro, Marmaray and ferries | IBB open data, `public-transport-gtfs-data` | Expired 31 December 2024 |
 
 Known problems in the data:

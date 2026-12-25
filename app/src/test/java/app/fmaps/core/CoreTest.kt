@@ -260,6 +260,13 @@ class RealNetworkTest {
         assertTrue(places.find("a").isEmpty() && places.find("qqqqq").isEmpty())
     }
 
+    @Test fun lineNamesHaveTheirTurkishLetters() {
+        val broken = (net.lines.map { it.name } + net.patternCode).filter { n -> n.any { it in "ÃÅÄ" } }
+        assertTrue(broken.toString(), broken.isEmpty())
+        assertEquals("130Ş", net.lines[search.lines("130Ş").first()].name)
+        assertEquals("11ÜS", net.lines[search.lines("11us").first()].name)
+    }
+
     @Test fun namesAreNotInCapitals() {
         val shouting = net.stopName.filter { n -> n.length > 8 && n.none { it.isLowerCase() } }.distinct()
         assertTrue(shouting.toString(), shouting.size < 20)
@@ -283,9 +290,12 @@ class RealNetworkTest {
         }
     }
 
-    @Test fun railLinesFollowTheirTracks() {
+    @Test fun railAndMetrobusLinesFollowTheirTracks() {
+        val metrobus = setOf("34", "34A", "34AS", "34B", "34BZ", "34C", "34G", "34Z")
+        assertTrue(net.lines.map { it.name }.containsAll(metrobus))
         for (p in 0 until net.patternCount) {
-            if (net.line(p).mode != Mode.METRO && net.line(p).mode != Mode.RAIL) continue
+            val line = net.line(p)
+            if (line.mode != Mode.METRO && line.mode != Mode.RAIL && line.name !in metrobus) continue
             for (at in net.stopsFrom[p] until net.stopsFrom[p + 1] - 1) {
                 val a = net.stopPoint[net.patternStops[at]]
                 val b = net.stopPoint[net.patternStops[at + 1]]
@@ -293,7 +303,7 @@ class RealNetworkTest {
                 val name = "${net.line(p).name} ${net.stopName[net.patternStops[at]]} - ${net.stopName[net.patternStops[at + 1]]}"
                 assertEquals(name, listOf(a, b), listOf(path.first(), path.last()))
                 val length = path.zipWithNext { x, y -> x.metresTo(y) }.sum()
-                assertTrue("$name: $length m", length < 1.6 * a.metresTo(b) + 750)
+                assertTrue("$name: $length m", length < 2.5 * a.metresTo(b) + 750)
             }
             // Drawn straight, there would be one point for each stop.
             val whole = net.path(net.stopsFrom[p], net.stopsFrom[p + 1] - 1)

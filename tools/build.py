@@ -84,7 +84,7 @@ def main():
         attempt(network, name, load) or attempt(network, name + " fallback", old_feed.load, agency)
     # İDO's other city lines have no running days in the old feed, so they are left out.
     attempt(network, "İDO", old_feed.load, old_feed.IDO, lambda r: "HAREM" in r["route_short_name"])
-    attempt(network, "Rail tracks (lines are drawn straight without them)", shapes.load)
+    attempt(network, "Tracks (metro, Marmaray and metrobüs are drawn straight without them)", shapes.load)
 
     problems = check(network)
     if problems:

@@ -1,17 +1,18 @@
-"""The way that metro and Marmaray tracks run between stations, from OpenStreetMap.
+"""The way that metro, Marmaray and metrobüs run between stations, from OpenStreetMap.
 
 A shape belongs to two neighbouring stops and is stored once, however many trips use it. Where there
 is no shape, the app draws a straight line."""
-import re
-
 from model import METRO, RAIL, metres
 from places import ask
 
-QUERY = 'relation["route"~"^(subway|train|light_rail)$"]["ref"~"^(M[0-9]+[AB]?|B1)$"](area.a);out body geom;'
-REFS = {"Marmaray": "B1"}  # where the map uses another name than the operator
+METROBUS = "34 34A 34AS 34B 34BZ 34C 34G 34Z".split()
+QUERY = ('(relation["route"~"^(subway|train|light_rail)$"]["ref"~"^(M[0-9]+[AB]?|B1)$"](area.a);'
+         f'relation["route"="bus"]["ref"~"^({"|".join(METROBUS)})$"](area.a););out body geom;')
+# Whose tracks a line uses, if not its own. The metrobüs lines all run on one busway, and not each is mapped.
+SHARED = {"Marmaray": "B1", **dict.fromkeys(METROBUS, "metrobüs")}
 
 STATION_LIMIT_M = 250  # a station's position may be its entrance, some way from the track
-DETOUR_LIMIT = 1.6  # a longer way than this between two stations means that the map is wrong
+DETOUR_LIMIT = 2.5  # a longer way than this means that the map is wrong; the metrobüs loop at Avcılar comes close
 SIMPLIFY_M = 5
 
 
@@ -99,16 +100,17 @@ def shape(tracks, a, b):
 def load(network, report):
     mapped = {}
     for relation in ask(QUERY):
-        mapped.setdefault(relation["tags"]["ref"], []).extend(tracks_of(relation))
-    shapes, hops = {}, 0
+        ref = relation["tags"]["ref"]
+        mapped.setdefault(SHARED.get(ref, ref), []).extend(tracks_of(relation))
+    shapes, wanted = {}, set()
     for line in network.lines:
-        if line.mode not in (METRO, RAIL):
+        if line.mode not in (METRO, RAIL) and line.name not in METROBUS:
             continue
-        ref = re.sub(r"\s", "", REFS.get(line.name, line.name))
+        tracks = mapped.get(SHARED.get(line.name, line.name), ())
         missing = []
         for a, b in sorted({hop for p in line.patterns for hop in zip(p.stops, p.stops[1:])}):
-            hops += 1
-            found = shape(mapped.get(ref, ()), network.position(a), network.position(b))
+            wanted.add((a, b))
+            found = shape(tracks, network.position(a), network.position(b))
             if found:
                 shapes[a, b] = found
             else:
@@ -118,4 +120,4 @@ def load(network, report):
     if not shapes:
         raise ValueError("no tracks found")
     network.shapes = shapes
-    report(f"Rail tracks: {len(shapes)} of {hops} rides between stations, {sum(map(len, shapes.values()))} points")
+    report(f"Tracks: {len(shapes)} of {len(wanted)} rides between stations, {sum(map(len, shapes.values()))} points")

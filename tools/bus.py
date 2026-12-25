@@ -13,7 +13,7 @@ CATALOGUE = "https://data.ibb.gov.tr/api/3/action/package_show?id="
 STOP_SERVICE = "https://api.ibb.gov.tr/iett/UlasimAnaVeri/HatDurakGuzergah.asmx"
 DAYS = {"0": WEEKDAYS, "6": SATURDAY, "7": SUNDAY}
 
-# Line names were UTF-8, read as Windows-1254 and saved again. This undoes it byte by byte.
+# Line names and route codes were UTF-8, read as Windows-1254 and saved again. This undoes it byte by byte.
 _BYTES = {}
 for _b in range(256):
     try:
@@ -117,13 +117,13 @@ def load(network, report):
         key = t["route_id"], ids
         if key not in patterns:
             r = routes[t["route_id"]]
-            name, title = r["route_short_name"].strip(), repair(r["route_long_name"]).strip()
+            name, title = repair(r["route_short_name"]).strip(), repair(r["route_long_name"]).strip()
             if name not in lines:
                 lines[name] = Line(name, title, BUS, "İETT", False, valid_until)
                 network.lines.append(lines[name])
             index = [network.stop(("bus", s), *stops[s]) for s in ids]
             headsign = t["trip_headsign"].strip() or network.stops[index[-1]].name  # some are empty
-            patterns[key] = Pattern(r["route_code"], headsign, index, spread(network, index))
+            patterns[key] = Pattern(repair(r["route_code"]), headsign, index, spread(network, index))
             lines[name].patterns.append(patterns[key])
         patterns[key].trips.append((start, end - start, DAYS[t["service_id"]]))
     report(f"IETT buses: {len(lines)} lines, {len(sequence) - skipped} trips, {skipped} trips skipped, "
