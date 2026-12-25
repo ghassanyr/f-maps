@@ -7,6 +7,7 @@ from model import METRO, SATURDAY, SUNDAY, WEEKDAYS, Line, add_timed_trips, metr
 from web import fetch_json, parallel
 
 API = "https://api.ibb.gov.tr/MetroIstanbul/api/MetroMobile/V2/"
+MISPLACED = {"M12"}  # lines with stations up to 1.1 km off in the API, so OpenStreetMap places them
 
 
 def sample_days():
@@ -49,18 +50,22 @@ def ride_time(here, there, distance):
 
 
 def load(network, report):
-    lines = [x for x in fetch_json(API + "GetLines")["Data"] if re.match(r"M\d", x["Name"])]
+    lines = fetch_json(API + "GetLines")["Data"]
+    for x in lines:
+        x["Name"] = re.sub(r"\W", "", x["Name"])  # M12 came with an invisible character inside
+    lines = [x for x in lines if re.match(r"M\d", x["Name"])]
     stations = fetch_json(API + "GetStations")["Data"]
     days, noon = sample_days(), 13
     total = 0
     for info in lines:
         name = info["Name"]
         own = sorted((s for s in stations if s["LineId"] == info["Id"]), key=lambda s: int(s["Order"]))
-        mapped = osm.stations(name) if any(not (s["DetailInfo"] or {}).get("Latitude") for s in own) else {}
+        placed = lambda s: name not in MISPLACED and (s["DetailInfo"] or {}).get("Latitude")
+        mapped = {} if all(map(placed, own)) else osm.stations(name)
         index = {}
         for s in own:
-            detail, title = s["DetailInfo"] or {}, s["Description"].strip()
-            if detail.get("Latitude"):
+            detail, title = s["DetailInfo"], s["Description"].strip()
+            if placed(s):
                 position = float(detail["Latitude"]), float(detail["Longitude"])
             else:
                 position = osm.find(mapped, title)

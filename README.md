@@ -44,8 +44,9 @@ Do this when IBB publishes a new bus timetable (the current one ends on 31 Decem
 ferries change season, and when a line opens or closes.
 
 Read the script's output: a line starting with `!!` means that a source failed and older data was
-used for it. Without the tracks, metro, Marmaray and metrobüs are drawn as straight lines; run the script
-again without `--refresh` to retry only what failed. If something looks broken, the script stops and
+used for it. Without the tracks, metro and Marmaray are drawn as straight lines and the metrobüs less
+exactly; without the bus roads, buses are drawn straight. Run the script again without `--refresh` to
+retry only what failed. If something looks broken, the script stops and
 leaves the old file as it was.
 
 Marmaray and M11 intervals are typed in by hand in `tools/rail.py`, because TCDD does not publish
@@ -56,7 +57,7 @@ departure times openly. Change them there when TCDD announces new ones.
 | Path | Holds |
 |---|---|
 | `tools/` | The timetable builder: one file per source, `model.py` for the file format |
-| `app/src/main/assets/network.bin` | The built timetable, with the tracks of metro, Marmaray and metrobüs |
+| `app/src/main/assets/network.bin` | The built timetable, with the tracks and roads that the lines follow |
 | `app/src/main/assets/places.bin` | Streets, hospitals, shops and other places for the search box |
 | `app/src/main/assets/sea.bin` | The shape of the sea, which the offline map lacks |
 | `app/src/main/java/app/fmaps/core/` | Timetable reader, route search, live bus reader. No Android code |
@@ -65,6 +66,6 @@ departure times openly. Change them there when TCDD announces new ones.
 
 ## Data
 
-Bus, metro and live data: İBB Açık Veri and Metro İstanbul. Ferry times: Şehir Hatları, Turyol,
+Bus, metro and live data, and the roads of bus lines: İBB Açık Veri and Metro İstanbul. Ferry times: Şehir Hatları, Turyol,
 Dentur. Map and places: © OpenStreetMap contributors. Offline map: BBBike, drawn with Mapsforge (LGPL 3).
 Online place search: Photon by komoot. Icons: Material Icons (Apache 2.0).

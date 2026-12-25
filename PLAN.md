@@ -20,14 +20,15 @@ route between two points with the right vehicles, stops and transfers (aktarma).
 
 | Data | Source | State |
 |---|---|---|
-| Live buses | IBB `SeferGerceklesme.asmx`, `GetHatOtoKonum_json` | Works without a key. Line 500T returned 35 buses, the newest position seconds old |
+| Live buses | IBB `SeferGerceklesme.asmx`, `GetHatOtoKonum_json` | Works without a key. Line 500T returned 35 buses, the newest position seconds old. Limited: on 25 December 2026 it refused with "Rate limit exceeded" after 100 requests in about five minutes |
 | Bus timetable | IBB open data, `iett-gtfs-verisi` | Published March 2026, valid to 31 December 2026 |
 | Metro timetable | Metro Istanbul API, `GetTimeTable` | Works without a key |
 | Şehir Hatları ferries | Pages on sehirhatlari.istanbul | Winter timetable, valid to 27 June 2027 |
 | Turyol, Dentur ferries | Operator websites | Times are on the pages |
 | İDO ferries | None found yet | Only the old feed |
 | Marmaray, M11 | TCDD's public station and travel time files | Stations and travel times only. The timetable API needs authorization, so it is not used; departures are approximate |
-| Metro, Marmaray and metrobüs tracks | OpenStreetMap route relations | All mapped in both directions; one short metrobüs ride at Avcılar is not. Other buses and ferries are still drawn straight from stop to stop: IETT's feed has no shapes file, and its stop service has no method for route lines |
+| Metro, Marmaray and metrobüs tracks | OpenStreetMap route relations | All mapped in both directions; one short metrobüs ride at Avcılar is not, and comes from IETT's lines. Ferries are drawn straight |
+| Bus roads | IBB open data, `iett-hat-guzergahlari` | Published March 2026. One line on the map for each route code of the timetable. Covers 99.7% of the rides between stops; the rest are drawn straight. On 25 December 2026, moving buses on eleven busy lines were a median of 4 m from it. Its metrobüs lines have mistakes, so those come from OpenStreetMap |
 | Fallback for metro, Marmaray and ferries | IBB open data, `public-transport-gtfs-data` | Expired 31 December 2024 |
 
 Known problems in the data:
@@ -36,6 +37,7 @@ Known problems in the data:
 - Bus stop coordinates are damaged (`410.191.700.005.564` means 41.0191700005564) and bus line names have broken Turkish letters. Both need repair.
 - Buses have times only at a few stops per trip. Times in between are estimated from distance.
 - The older feed lacks M11 and M12.
+- Metro Istanbul places some M12 stations up to 1.1 km off, so OpenStreetMap's positions are used for that line.
 
 ## Phases
 

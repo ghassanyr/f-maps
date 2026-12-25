@@ -311,6 +311,38 @@ class RealNetworkTest {
         }
     }
 
+    @Test fun busesFollowTheirRoads() {
+        val metrobus = setOf("34", "34A", "34AS", "34B", "34BZ", "34C", "34G", "34Z")
+        var rides = 0
+        var straight = 0
+        for (p in 0 until net.patternCount) {
+            if (net.line(p).mode != Mode.BUS || net.line(p).name in metrobus) continue
+            for (at in net.stopsFrom[p] until net.stopsFrom[p + 1] - 1) {
+                val path = net.path(at, at + 1)
+                rides++
+                if (path.size <= 2) {
+                    straight++
+                    continue
+                }
+                val name = "${net.line(p).name} ${net.stopName[net.patternStops[at]]} - ${net.stopName[net.patternStops[at + 1]]}"
+                // Buses do make long loops to turn round, up to 6 km between two stops.
+                val length = path.zipWithNext { a, b -> a.metresTo(b) }.sum()
+                assertTrue("$name: $length m", length < 3 * path.first().metresTo(path.last()) + 5000)
+            }
+        }
+        assertTrue("$straight of $rides rides are straight", straight < rides / 100)
+
+        // 500T crosses the Bosphorus on the second bridge, which a straight line misses by far.
+        val bridge = Point(41.0912, 29.0613)
+        val busiest = (0 until net.patternCount).filter { net.line(it).name == "500T" }
+            .maxByOrNull { net.tripsFrom[it + 1] - net.tripsFrom[it] }!!
+        val path = net.path(net.stopsFrom[busiest], net.stopsFrom[busiest + 1] - 1)
+        val away = path.zipWithNext { a, b ->
+            (0..20).minOf { Point(a.lat + (b.lat - a.lat) * it / 20, a.lon + (b.lon - a.lon) * it / 20).metresTo(bridge) }
+        }.min()
+        assertTrue("500T passes $away m from the bridge", away < 100)
+    }
+
     @Test fun searchWorksWithoutTurkishLetters() {
         assertEquals("500T", net.lines[search.lines("500t").first()].name)
         assertEquals("M11", net.lines[search.lines("m11").first()].name)
