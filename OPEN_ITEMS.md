@@ -3,6 +3,8 @@
 What is left after the review of 25 December 2026. Each item says why it matters and what to do next.
 See [PLAN.md](PLAN.md) for decisions and data sources.
 
+A tick means built and tested on the computer. The screens still need the check on a phone at the end of this file.
+
 ## Soon
 
 - [ ] **Renew the bus timetable.** It ends on 31 December 2026, and then all 794 bus lines are marked as
@@ -12,8 +14,6 @@ See [PLAN.md](PLAN.md) for decisions and data sources.
 
 ## For family and friends
 
-- [ ] **Turkish interface.** The app speaks only English. Next: add `values-tr/strings.xml`; all texts are
-  already in one file.
 - [ ] **Say what is missing.** Trams, funiculars, cable cars, minibuses and dolmuş are not in the app, but it
   never says so. Next: one sentence in "No route found" and in Settings.
 - [ ] **Clearer "Leave now" button.** It looks like it starts something, but opens a date and a time picker.
@@ -25,8 +25,6 @@ See [PLAN.md](PLAN.md) for decisions and data sources.
   Next: compare planned and real changes on a few trips, then mark short ones.
 - [ ] **Warn on unusual days.** Religious holidays, storms that stop ferries, and roadworks all show normal
   times. Next: add the dates of religious holidays; look for a source of ferry cancellations.
-- [ ] **Update timetables without a PC.** Others cannot rebuild the app. Next: let the app download a new
-  `network.bin`; this needs a place to host it.
 - [ ] **A warning that still means something.** Once every bus line is approximate, nobody reads the notice.
   Next: say how old the timetable is, and show it once instead of on every route.
 - [ ] **Departure times on the line screen** are those from the moment it was opened. Next: renew them once a
@@ -34,8 +32,11 @@ See [PLAN.md](PLAN.md) for decisions and data sources.
 
 ## Walking
 
-- [ ] **Follow real streets.** Walks are straight lines, with 30% added to the distance. Next: check whether
-  walking routes can be built from OpenStreetMap at an acceptable size.
+- [x] **Follow real streets.** Walks were straight lines, even across the Bosphorus. Now they follow the
+  streets of OpenStreetMap, on the map and in the minutes.
+- [ ] **Missing crossings.** Some stops on both sides of a highway, such as Silivri Caddesi, lost the walk
+  between them, because the map has no crossing there. Next: look at the busiest of them and add the
+  crossing to OpenStreetMap where there is one.
 - [ ] **Speed and hills.** Everyone walks 4.1 km/h, uphill too. Next: a setting for slower walking.
 
 ## Map

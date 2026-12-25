@@ -15,6 +15,7 @@ import places
 import rail
 import sea
 import shapes
+import streets
 import web
 from model import BUS, MODE_NAMES, Network, metres, write
 
@@ -98,7 +99,7 @@ def main():
           f"{sum(len(n.patterns) for n in network.lines)} patterns, "
           f"{sum(len(p.trips) for n in network.lines for p in n.patterns)} trips, {links} walking links, "
           f"{web.requests_made} downloads")
-    for name, load in ("Places", places.load), ("Sea", sea.load):
+    for name, load in ("Places", places.load), ("Sea", sea.load), ("Streets", streets.load):
         try:
             load(print)
         except Exception as e:

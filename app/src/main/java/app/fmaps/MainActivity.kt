@@ -183,12 +183,9 @@ class MainActivity : Activity() {
 
         panel.addView(ui.text(getString(R.string.loading), 16f, ui.muted).apply { gravity = Gravity.CENTER })
         worker.execute {
-            val result = runCatching {
-                val n = Network(assets.open("network.bin").use { it.readBytes() })
-                val p = Places(assets.open("places.bin").use { it.readBytes() })
-                Loaded(n, Search(n), Router(n), Board(n), p)
-            }
+            val result = runCatching { Timetable.load(this) }
             main.post {
+                if (isDestroyed) return@post
                 result.onSuccess {
                     net = it.net
                     search = it.search
@@ -203,8 +200,6 @@ class MainActivity : Activity() {
             }
         }
     }
-
-    private class Loaded(val net: Network, val search: Search, val router: Router, val board: Board, val places: Places)
 
     override fun onStart() {
         super.onStart()
@@ -868,9 +863,8 @@ class MainActivity : Activity() {
         fun at(stop: Int?, other: Place?) = stop?.let { net.stopPoint[it] } ?: other?.point
         for (leg in j.legs) when (leg) {
             is Walk -> {
-                val a = at(leg.from, from)
-                val b = at(leg.to, to)
-                if (a != null && b != null) tracks += MapView.Track(listOf(a, b), if (map.dark) ui.walkLineDark else ui.walkLine, dashed = true)
+                val way = leg.path.ifEmpty { listOfNotNull(at(leg.from, from), at(leg.to, to)) }
+                if (way.size > 1) tracks += MapView.Track(way, if (map.dark) ui.walkLineDark else ui.walkLine, dashed = true)
             }
             is Ride -> {
                 val color = ui.color(net.line(leg.pattern))

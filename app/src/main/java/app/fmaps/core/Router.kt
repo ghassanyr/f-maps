@@ -10,8 +10,11 @@ sealed interface Leg {
     val end: Int
 }
 
-/** [from] or [to] is null at the ends of a journey, where the user's own points are. */
-data class Walk(val from: Int?, val to: Int?, val metres: Int, override val start: Int, override val end: Int) : Leg
+/** [from] or [to] is null at the ends of a journey, where the user's own points are. [path] is the way along the streets. */
+data class Walk(
+    val from: Int?, val to: Int?, val metres: Int, override val start: Int, override val end: Int,
+    val path: List<Point> = emptyList(),
+) : Leg
 
 /** [board] and [alight] are indexes into [Network.patternStops]. */
 data class Ride(
@@ -33,22 +36,32 @@ private const val DAY = 86_400
 /**
  * Finds the earliest arrival for each number of vehicles, round by round (the RAPTOR method):
  * round k extends every stop reached with k - 1 vehicles by one more ride and one walk.
- * Not safe to use from two threads at once.
+ * Without [streets], every walk is a straight line with something added.
  */
-class Router(private val net: Network) {
+class Router(private val net: Network, private val streets: Streets? = null) {
     companion object {
         const val MAX_RIDES = 5
         const val CHANGE_SECONDS = 60
-        const val ACCESS_METRES = 1000.0
-        const val WALK_ONLY_METRES = 1500.0
 
-        /** Up to this far, walking all the way is offered if it arrives at most [WALK_LATER] seconds after the fastest ride. */
-        const val WALK_FAR_METRES = 4000.0
+        /** The longest walk to or from a stop: in a straight line, and along the streets. */
+        const val ACCESS_STRAIGHT = 1000.0
+        const val ACCESS_METRES = 1500.0
+
+        /** Up to this far along the streets, walking all the way is always offered. */
+        const val WALK_ONLY_METRES = 1950.0
+
+        /** Up to this far, it is offered if it arrives at most [WALK_LATER] seconds after the fastest ride. */
+        const val WALK_FAR_METRES = 5200.0
         const val WALK_LATER = 600
+
+        /** Someone this near to a stop is there already. */
+        private const val AT_STOP = 32
         const val WALK_DETOUR = 1.3
         const val WALK_SPEED = 1.15
 
-        fun walkSeconds(straightMetres: Double) = (straightMetres * WALK_DETOUR / WALK_SPEED).toInt()
+        /** How long a walk takes whose straight line is known. */
+        fun walkSeconds(straightMetres: Double) = secondsFor(straightMetres * WALK_DETOUR)
+        private fun secondsFor(metres: Double) = (metres / WALK_SPEED).toInt()
 
         /** Holidays with a fixed date run the Sunday timetable. Religious ones move and are not known here. */
         private val HOLIDAYS = setOf(
@@ -60,6 +73,24 @@ class Router(private val net: Network) {
             val day = if (MonthDay.from(date) in HOLIDAYS) DayOfWeek.SUNDAY else date.dayOfWeek
             return 1 shl (day.value - 1)
         }
+    }
+
+    /** The ways on foot from one point, up to [limit] metres. */
+    private inner class Feet(private val origin: Point, private val limit: Double) {
+        private val reach = streets?.Reach(origin, limit)
+
+        /** Null if there is no way: the other place may be near, but on the other side of the water. */
+        fun metres(p: Point): Double? =
+            if (reach != null && reach.knows(p)) reach.metres(p) else (origin.metresTo(p) * WALK_DETOUR).takeIf { it <= limit }
+
+        fun path(p: Point): List<Point> =
+            if (reach != null && reach.metres(p) != null) reach.path(p) else listOf(origin, p)
+    }
+
+    /** What one journey starts or ends with: the metres from its own point to each stop that can be walked to, or -1. */
+    private fun walks(feet: Feet, point: Point) = IntArray(net.stopCount) { s ->
+        val stop = net.stopPoint[s]
+        if (stop.metresTo(point) > ACCESS_STRAIGHT) -1 else feet.metres(stop)?.takeIf { it <= ACCESS_METRES }?.toInt() ?: -1
     }
 
     /** The result of [firstTrip]: which trip, and the midnight it counts from. */
@@ -113,24 +144,17 @@ class Router(private val net: Network) {
     }
 
     /** One search without the [banned] lines. One journey for each number of vehicles that pays off. */
-    private fun search(from: Point, to: Point, days: IntArray, time: Int, banned: Set<Int>): List<Journey> {
+    private fun search(access: IntArray, egress: IntArray, days: IntArray, time: Int, banned: Set<Int>): List<Journey> {
         val n = net.stopCount
-        val egress = IntArray(n) { -1 }
         val best = IntArray(n) { NEVER }
         val rounds = ArrayList<Round>()
         var round = Round(n)
         rounds += round
         var marked = Ints()
-        for (s in 0 until n) {
-            val here = net.stopPoint[s]
-            val toEnd = here.metresTo(to)
-            if (toEnd <= ACCESS_METRES) egress[s] = walkSeconds(toEnd)
-            val toStart = here.metresTo(from)
-            if (toStart <= ACCESS_METRES) {
-                round.walk[s] = time + walkSeconds(toStart)
-                best[s] = round.walk[s]
-                marked.add(s)
-            }
+        for (s in 0 until n) if (access[s] >= 0) {
+            round.walk[s] = time + secondsFor(access[s].toDouble())
+            best[s] = round.walk[s]
+            marked.add(s)
         }
 
         var bestEnd = NEVER
@@ -192,12 +216,14 @@ class Router(private val net: Network) {
             var endStop = -1
             for (r in 0 until reached.size) {
                 val s = reached[r]
-                if (egress[s] >= 0 && round.ride[s] + egress[s] < bestEnd) {
-                    bestEnd = round.ride[s] + egress[s]
+                if (egress[s] < 0) continue
+                val end = round.ride[s] + secondsFor(egress[s].toDouble())
+                if (end < bestEnd) {
+                    bestEnd = end
                     endStop = s
                 }
             }
-            if (endStop >= 0) journeys += rebuild(rounds, k, endStop, from, to, time, days)
+            if (endStop >= 0) journeys += rebuild(rounds, k, endStop, access, egress, time, days)
 
             marked = Ints()
             for (r in 0 until reached.size) marked.add(reached[r])
@@ -219,7 +245,7 @@ class Router(private val net: Network) {
     }
 
     private fun rebuild(
-        rounds: List<Round>, last: Int, endStop: Int, from: Point, to: Point, time: Int, days: IntArray,
+        rounds: List<Round>, last: Int, endStop: Int, access: IntArray, egress: IntArray, time: Int, days: IntArray,
     ): Journey {
         val rides = ArrayList<Ride>()
         val changes = ArrayList<Int>() // walking seconds between rides, in reverse
@@ -252,10 +278,11 @@ class Router(private val net: Network) {
 
         val legs = ArrayList<Leg>()
         val firstStop = net.patternStops[rides[0].board]
-        val access = net.stopPoint[firstStop].metresTo(from)
-        if (access > 25) {
-            val start = maxOf(time, rides[0].start - walkSeconds(access))
-            legs += Walk(null, firstStop, (access * WALK_DETOUR).toInt(), start, start + walkSeconds(access))
+        val walk = access[firstStop]
+        if (walk > AT_STOP) {
+            val seconds = secondsFor(walk.toDouble())
+            val start = maxOf(time, rides[0].start - seconds)
+            legs += Walk(null, firstStop, walk, start, start + seconds)
         }
         rides.forEachIndexed { i, ride ->
             legs += ride
@@ -264,8 +291,8 @@ class Router(private val net: Network) {
                 val on = net.patternStops[rides[i + 1].board]
                 if (off != on) legs += Walk(off, on, (changes[i] * WALK_SPEED).toInt(), ride.end, ride.end + changes[i])
             } else {
-                val rest = net.stopPoint[off].metresTo(to)
-                if (rest > 25) legs += Walk(off, null, (rest * WALK_DETOUR).toInt(), ride.end, ride.end + walkSeconds(rest))
+                val rest = egress[off]
+                if (rest > AT_STOP) legs += Walk(off, null, rest, ride.end, ride.end + secondsFor(rest.toDouble()))
             }
         }
         return Journey(legs)
@@ -286,7 +313,7 @@ class Router(private val net: Network) {
     }
 
     /** Several sensible journeys, earliest arrival first. */
-    fun plan(from: Point, to: Point, date: LocalDate, time: Int, limit: Int = 6): List<Journey> {
+    @Synchronized fun plan(from: Point, to: Point, date: LocalDate, time: Int, limit: Int = 6): List<Journey> {
         val days = intArrayOf(dayBit(date.minusDays(1)), dayBit(date), dayBit(date.plusDays(1)))
         val found = LinkedHashMap<List<Any>, Journey>()
         fun keep(j: Journey) {
@@ -296,25 +323,42 @@ class Router(private val net: Network) {
             if (old == null || j.end < old.end) found[key] = j
         }
 
-        val main = search(from, to, days, time, emptySet())
+        val straight = from.metresTo(to)
+        val feet = Feet(from, if (straight <= WALK_FAR_METRES) WALK_FAR_METRES else ACCESS_METRES)
+        val last = Feet(to, ACCESS_METRES)
+        val access = walks(feet, from)
+        val egress = walks(last, to)
+        val main = search(access, egress, days, time, emptySet())
         main.forEach(::keep)
         // Alternatives: what if one ride of the best journeys were not possible? Every line between
         // its two stops is left out, or the next bus from the same stop would be the only answer.
         val rides = main.reversed().flatMap { j -> j.rides.map { net.patternStops[it.board] to net.patternStops[it.alight] } }
         for (lines in rides.distinct().map { (a, b) -> net.linesBetween(a, b) }.distinct().take(4)) {
-            search(from, to, days, time, lines).forEach(::keep)
+            search(access, egress, days, time, lines).forEach(::keep)
         }
 
         val journeys = ArrayList(found.values)
-        val straight = from.metresTo(to)
-        val walk = Journey(listOf(Walk(null, null, (straight * WALK_DETOUR).toInt(), time, time + walkSeconds(straight))))
-        if (straight <= WALK_ONLY_METRES) journeys += walk
+        val metres = if (straight <= WALK_FAR_METRES) feet.metres(to) else null
+        val walk = metres?.let { Journey(listOf(Walk(null, null, it.toInt(), time, time + secondsFor(it)))) }
+        if (walk != null && metres <= WALK_ONLY_METRES) journeys += walk
         val soonest = journeys.minOfOrNull { it.end } ?: return emptyList()
         // A long walk comes after [soonest]: it stands beside the rides and never hides a later one.
-        if (straight > WALK_ONLY_METRES && straight <= WALK_FAR_METRES && walk.end <= soonest + WALK_LATER) journeys += walk
+        if (walk != null && metres > WALK_ONLY_METRES && walk.end <= soonest + WALK_LATER) journeys += walk
         val tolerable = soonest + maxOf(1200, (soonest - time) / 2)
         return journeys.filter { j -> j.end <= tolerable && journeys.none { it !== j && beats(it, j) } }
             .sortedWith(compareBy({ it.end }, { it.rides.size }, { -it.start })).take(limit)
+            .map { j -> if (streets == null) j else Journey(j.legs.map { if (it is Walk) it.copy(path = way(it, feet, last, to)) else it }) }
+    }
+
+    /** Where a walk goes, along the streets. */
+    private fun way(walk: Walk, first: Feet, last: Feet, to: Point): List<Point> {
+        val a = walk.from
+        val b = walk.to
+        if (a == null) return first.path(if (b == null) to else net.stopPoint[b])
+        if (b == null) return last.path(net.stopPoint[a]).asReversed()
+        // Stations are often joined below the ground, which the streets do not show.
+        val below = listOf(a, b).all { net.stopMode[it] == Mode.METRO || net.stopMode[it] == Mode.RAIL }
+        return if (below) listOf(net.stopPoint[a], net.stopPoint[b]) else Feet(net.stopPoint[a], ACCESS_METRES).path(net.stopPoint[b])
     }
 
     /** No worse in any way that matters, and clearly better in one. */

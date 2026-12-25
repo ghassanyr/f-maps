@@ -283,11 +283,109 @@ class LiveTest {
     }
 }
 
+/** Four streets around a block of 1000 by 500 metres, and one on the other side of a river. */
+class StreetsTest {
+    private val out = ByteArrayOutputStream()
+    private fun number(v: Int) {
+        var rest = v
+        while (rest > 127) {
+            out.write(rest and 127 or 128)
+            rest = rest ushr 7
+        }
+        out.write(rest)
+    }
+    private fun step(v: Int) = number((v shl 1) xor (v shr 31))
+
+    /** In 1/100,000 degree from 41.0 north, 29.0 east. */
+    private fun point(north: Int, east: Int) = Point(41 + north * 1e-5, 29 + east * 1e-5)
+
+    private val streets: Streets by lazy {
+        val junctions = listOf(0 to 0, 0 to 1192, 450 to 0, 450 to 1192, 900 to 0, 900 to 1192)
+        val pieces = listOf(Triple(0, 1, listOf()), Triple(0, 2, listOf()), Triple(1, 3, listOf(225 to 1192)), Triple(2, 3, listOf()), Triple(4, 5, listOf(1000 to 600)))
+        out.write(ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN).putInt(0x52545346).putInt(1).putInt(20261225)
+            .putInt(junctions.size).putInt(pieces.size).putInt(pieces.sumOf { it.third.size }).array())
+        var y = 0
+        var x = 0
+        for ((n, e) in junctions.map { 4_100_000 + it.first to 2_900_000 + it.second }) {
+            step(n - y)
+            step(e - x)
+            y = n
+            x = e
+        }
+        var last = 0
+        for ((a, b, between) in pieces) {
+            number(a - last)
+            step(b - a)
+            number(between.size)
+            last = a
+            var at = junctions[a]
+            for (p in between) {
+                step(p.first - at.first)
+                step(p.second - at.second)
+                at = p
+            }
+        }
+        Streets(out.toByteArray())
+    }
+
+    private fun length(path: List<Point>) = path.zipWithNext { a, b -> a.metresTo(b) }.sum()
+
+    @Test fun walksGoRoundTheBlock() {
+        val from = point(10, 100) // beside the street in the south
+        val to = point(440, 100) // beside the one in the north
+        val reach = streets.Reach(from, 2000.0)
+        val metres = reach.metres(to)!!
+        assertEquals(11.1 + 83.9 + 500.4 + 83.9 + 11.1, metres, 2.0) // round by the west, not straight for 478 m
+        val path = reach.path(to)
+        assertEquals(from, path.first())
+        assertEquals(to, path.last())
+        assertEquals(metres, length(path), 3.0)
+        // The other way round is shorter from a place further east, and has a bend.
+        val east = point(440, 1100)
+        assertEquals(reach.metres(east)!!, length(reach.path(east)), 3.0)
+        assertEquals(length(reach.path(east)), length(streets.Reach(east, 2000.0).path(from)), 1.0)
+    }
+
+    @Test fun twoPlacesOnOneStreetAndThePlaceItself() {
+        val reach = streets.Reach(point(0, 300), 2000.0)
+        assertEquals(400 * 0.839, reach.metres(point(0, 700))!!, 1.5)
+        assertEquals(400 * 0.839, length(reach.path(point(0, 700))), 1.5)
+        assertEquals(0.0, reach.metres(point(0, 300))!!, 0.2)
+    }
+
+    @Test fun thereIsNoWayAcrossTheRiverOrBeyondTheLimit() {
+        assertEquals(null, streets.Reach(point(450, 600), 9000.0).metres(point(900, 600)))
+        assertEquals(null, streets.Reach(point(0, 600), 500.0).metres(point(450, 600)))
+        val nowhere = point(5000, 5000)
+        assertFalse(streets.Reach(point(0, 0), 500.0).knows(nowhere))
+        assertFalse(streets.Reach(nowhere, 500.0).knows(point(0, 0)))
+    }
+
+    @Test fun aJourneyDoesNotWalkAcrossTheRiver() {
+        val toy = Toy()
+        toy.stops += listOf(point(450, 600), point(900, 600), point(0, 600))
+        toy.line(listOf(2, 0), listOf(0, 5), 600 to ALL)
+        val net = toy.build()
+        fun plan(a: Int, b: Int, with: Streets?) = Router(net, with).plan(toy.stops[a], toy.stops[b], SATURDAY, at(10, 0))
+        assertTrue(plan(0, 1, null).isNotEmpty())
+        assertTrue(plan(0, 1, streets).isEmpty())
+        val walk = plan(2, 0, streets).first { it.rides.isEmpty() }.legs.single() as Walk
+        assertEquals(1492 + 10, walk.metres.toInt(), 12)
+        assertEquals(toy.stops[2] to toy.stops[0], walk.path.first() to walk.path.last())
+    }
+
+    private fun assertEquals(expected: Int, found: Int, within: Int) = assertEquals(expected.toDouble(), found.toDouble(), within.toDouble())
+}
+
 /** Runs on the real timetable that ships with the app. */
 class RealNetworkTest {
-    private val net = Network(File("src/main/assets/network.bin").readBytes())
-    private val search = Search(net)
-    private val router = Router(net)
+    private companion object {
+        val net = Network(File("src/main/assets/network.bin").readBytes())
+        val search = Search(net)
+        val streets = Streets(File("src/main/assets/streets.bin").readBytes())
+        val router = Router(net, streets)
+    }
+
     private val monday = LocalDate.of(2026, 12, 21)
 
     private fun clock(s: Int) = "%02d:%02d".format(s / 3600, s / 60 % 60)
@@ -328,6 +426,47 @@ class RealNetworkTest {
         assertTrue(plan("Sultanbeyli", "Avcılar", at(7, 0)).isNotEmpty())
         assertTrue(plan("Mecidiyeköy", "Zincirlikuyu", at(9, 0)).uses { it.name.startsWith("34") })
         plan("Taksim", "Kadıköy", at(2, 0), LocalDate.of(2026, 12, 20))
+    }
+
+    private fun pier(name: String) = net.stopPoint[net.stopName.indices.first { net.stopName[it] == name && net.stopMode[it] == Mode.FERRY }]
+    private fun stopAt(name: String) = net.stopPoint[net.stopName.indexOf(name)]
+
+    @Test fun nobodyWalksAcrossTheBosphorus() {
+        for ((a, b) in listOf(stopAt("Anadolu Hisarı") to stopAt("Rumeli Hisarı"), pier("Üsküdar") to pier("Beşiktaş"))) {
+            assertTrue(a.metresTo(b) < 1700)
+            assertEquals(null, streets.Reach(a, 5200.0).metres(b))
+            for (hour in listOf(3, 9, 18, 23)) {
+                val found = router.plan(a, b, monday, at(hour, 0))
+                assertTrue(found.none { it.rides.isEmpty() })
+                assertTrue(found.isNotEmpty() || hour == 3)
+            }
+        }
+        // Eminönü and Karaköy have a bridge between them.
+        val overTheBridge = streets.Reach(pier("Eminönü"), 5200.0).metres(pier("Karaköy"))!!
+        println("WALK Eminönü - Karaköy ${overTheBridge.toInt()} m, straight ${pier("Eminönü").metresTo(pier("Karaköy")).toInt()} m")
+        assertTrue(overTheBridge in 600.0..1800.0)
+    }
+
+    @Test fun nearlyAllStopsAreNextToAStreet() {
+        val used = (0 until net.stopCount).filter { net.callsFrom[it + 1] > net.callsFrom[it] }
+        val reach = streets.Reach(stopAt("Taksim"), 500.0)
+        val off = used.filter { !reach.knows(net.stopPoint[it]) }
+        println("WALK ${off.size} of ${used.size} stops are not near a street: " + off.take(12).map { net.stopName[it] })
+        assertTrue(off.size < used.size / 100)
+        // The links between stops were measured along the same streets.
+        var compared = 0
+        var different = 0
+        for (s in used.filter { it % 40 == 0 && net.stopMode[it] == Mode.BUS }) {
+            val from = streets.Reach(net.stopPoint[s], 1200.0)
+            for (w in net.walksFrom[s] until net.walksFrom[s + 1]) {
+                val metres = from.metres(net.stopPoint[net.walkTo[w]]) ?: continue
+                if (net.stopPoint[s].metresTo(net.stopPoint[net.walkTo[w]]) < 30) continue
+                compared++
+                if (Math.abs(metres / Router.WALK_SPEED - net.walkSeconds[w]) > 4) different++
+            }
+        }
+        println("WALK $compared links compared, $different differ")
+        assertTrue(compared > 500 && different <= compared / 100)
     }
 
     @Test fun afterThe15SKComesThe15S() {
