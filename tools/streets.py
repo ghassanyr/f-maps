@@ -27,6 +27,8 @@ UNIT = 1e-5  # degrees, about a metre
 NEAR_M = 1500  # streets further than this from every stop are left out
 SNAP_M = 200  # a stop further than this from every street keeps its straight lines
 LINK_M = 1200  # a longer way between two stops is not worth a change
+JOIN_M = 25  # a stop touches every street this close to it, not only the nearest one
+ROUND_M = 150  # a longer way from the nearest street to another one beside the stop is a gap in the map
 LONE_M = 5000  # smaller groups of streets that touch no other street are left out
 CELL = 0.002  # degrees; for finding what is near a point
 
@@ -44,6 +46,21 @@ def walkable(tags):
     if kind in ("trunk", "trunk_link"):
         return foot in ("yes", "designated", "permissive") or tags.get("sidewalk") in ("both", "left", "right", "yes", "separate")
     return tags.get("access") not in ("no", "private") and tags.get("service") not in ("parking_aisle", "driveway", "drive-through")
+
+
+def raised(tags):
+    return tags.get("bridge", "no") != "no" or tags.get("tunnel", "no") != "no"
+
+
+def in_the_way(tags):
+    """2 if nobody can step across a way: highways, railways and rivers. 1 for each side of a divided road, else 0."""
+    if tags.get("tunnel", "no") != "no":
+        return 0
+    kind = tags.get("highway", "").removesuffix("_link")
+    if kind in ("motorway", "trunk") and not walkable(tags) or tags.get("railway") in ("rail", "light_rail", "subway") \
+            or tags.get("waterway") in ("river", "canal", "stream"):
+        return 2
+    return int(kind in ("trunk", "primary", "secondary", "tertiary") and tags.get("oneway") == "yes")
 
 
 # ------------------------------------------------------------ the timetable file
@@ -166,11 +183,12 @@ def blocks(path):
 
 
 def read_map(path, near):
-    """Streets as (lat, lon, ends): every point of a street that lies in one of the [near] cells, in UNIT, and
-    each stretch between two neighbours as a pair of points."""
+    """Streets as (lat, lon, ends, high): every point of a street that lies in one of the [near] cells, in UNIT,
+    each stretch between two neighbours as a pair of points, and which points are on bridges or in tunnels.
+    After them, each stretch that is in the way, as (lat, lon, lat, lon, how much)."""
     ids, lat, lon = array("q"), array("i"), array("i")
     number = None  # of each point of a street, in the order of ids
-    out_lat, out_lon, ends = array("i"), array("i"), array("i")
+    out_lat, out_lon, ends, high, walls = array("i"), array("i"), array("i"), bytearray(), array("i")
     cell = round(CELL * 1e7)
     for block in blocks(path):
         parts = defaultdict(list)
@@ -195,27 +213,40 @@ def read_map(path, near):
                         number = array("i", [-1]) * len(ids)
                     if words is None:
                         words = [w for _, w in fields(parts[1][0])]
-                        street = words.index(b"highway") if b"highway" in words else -1
+                        wanted = {i for i, w in enumerate(words) if w in (b"highway", b"railway", b"waterway")}
                     way = dict(fields(value))
                     keys = numbers(way.get(2, b""))
-                    if street not in keys or not walkable({words[k].decode(): words[v].decode() for k, v in zip(keys, numbers(way[3]))}):
+                    if wanted.isdisjoint(keys):
                         continue
-                    last = -1
+                    tags = {words[k].decode(): words[v].decode() for k, v in zip(keys, numbers(way[3]))}
+                    street, wall = walkable(tags), in_the_way(tags)
+                    if not street and not wall:
+                        continue
+                    last = before = -1
                     for n in running(way[8]):
                         at = bisect_left(ids, n)
                         if at == len(ids) or ids[at] != n:
-                            last = -1  # far from every stop
+                            last = before = -1  # far from every stop
+                            continue
+                        if wall:
+                            if before >= 0:
+                                walls.extend(round(v / (UNIT * 1e7)) for v in (lat[before], lon[before], lat[at], lon[at]))
+                                walls.append(wall)
+                            before = at
+                        if not street:
                             continue
                         here = number[at]
                         if here < 0:
                             here = number[at] = len(out_lat)
                             out_lat.append(round(lat[at] / (UNIT * 1e7)))
                             out_lon.append(round(lon[at] / (UNIT * 1e7)))
+                            high.append(0)
+                        high[here] |= raised(tags)
                         if last >= 0 and last != here:
                             ends.append(last)
                             ends.append(here)
                         last = here
-    return out_lat, out_lon, ends
+    return (out_lat, out_lon, ends, high), walls
 
 
 # ------------------------------------------------------------ from ways to a network
@@ -226,11 +257,22 @@ class Streets:
 
     def __init__(self):
         self.lat, self.lon = array("i"), array("i")
-        self.pieces = []  # (from, to, (lat, lon, lat, lon, ...))
+        self.pieces = []  # (from, to, (lat, lon, lat, lon, ...), whether it is on a bridge or in a tunnel)
 
     def line(self, piece):
-        a, b, between = piece
+        a, b, between, _ = piece
         return [(self.lat[a], self.lon[a]), *zip(between[::2], between[1::2]), (self.lat[b], self.lon[b])]
+
+    def sort(self):
+        """Puts neighbours together, for small steps in the file."""
+        order = sorted(range(len(self.lat)), key=lambda i: (self.lat[i] // 200, self.lon[i], self.lat[i]))
+        number = array("i", bytes(4 * len(order)))
+        for n, i in enumerate(order):
+            number[i] = n
+        self.lat, self.lon = array("i", (self.lat[i] for i in order)), array("i", (self.lon[i] for i in order))
+        for n, (a, b, between, high) in enumerate(self.pieces):
+            self.pieces[n] = number[a], number[b], between, high
+        self.pieces.sort(key=lambda p: (p[0], p[1]))
 
 
 def gap(a, b):
@@ -289,7 +331,7 @@ def groups(count, ends):
     return array("i", (top(i) for i in range(count)))
 
 
-def trace(lat, lon, ends):
+def trace(lat, lon, ends, high):
     """Turn stretches between neighbours into pieces between junctions, without small groups on their own."""
     count = len(lat)
     group, size = groups(count, ends), defaultdict(float)
@@ -329,15 +371,15 @@ def trace(lat, lon, ends):
             raw.append(follow(i, around[i][0]))
 
     out = Streets()
-    order = sorted(junction, key=lambda i: (lat[i] // 200, lon[i], lat[i]))  # neighbours together, for small steps
-    number = {i: n for n, i in enumerate(order)}
-    for i in order:
+    number = {i: n for n, i in enumerate(sorted(junction))}
+    for i in number:
         out.lat.append(lat[i])
         out.lon.append(lon[i])
     for chain in raw:
         line = simplify([spot(i) for i in chain])[1:-1]
-        out.pieces.append((number[chain[0]], number[chain[-1]], array("i", (v for p in line for v in p))))
-    out.pieces.sort(key=lambda p: (p[0], p[1]))
+        up = any(high[a] and high[b] for a, b in zip(chain, chain[1:]))
+        out.pieces.append((number[chain[0]], number[chain[-1]], array("i", (v for p in line for v in p)), up))
+    out.sort()
     big = sorted((round(s / 1000) for s in size.values() if s >= LONE_M), reverse=True)
     small = [s for s in size.values() if s < LONE_M]
     return out, big, (len(small), round(sum(small) / 1000))
@@ -355,7 +397,7 @@ class Finder:
         self.cells = defaultdict(list)
         side = CELL / UNIT
         for i, piece in enumerate(streets.pieces):
-            a, b, _ = piece
+            a, b, _, _ = piece
             self.around[a].append((b, self.size[i]))
             self.around[b].append((a, self.size[i]))
             line = streets.line(piece)
@@ -367,30 +409,36 @@ class Finder:
             for c in touched:
                 self.cells[c].append(i)
 
-    def snap(self, lat, lon):
-        """(piece, metres along it, metres beside it) of the nearest street, or None."""
-        p, side, best = (lat / UNIT, lon / UNIT), CELL / UNIT, None
+    def doors(self, lat, lon):
+        """(piece, metres along it, metres beside it) of every street within SNAP_M, nearest first."""
+        p, side, out = (lat / UNIT, lon / UNIT), CELL / UNIT, []
         cy, cx = int(p[0] / side), int(p[1] / side)
         # Cells are narrower from west to east.
         for i in {i for y in (-1, 0, 1) for x in (-2, -1, 0, 1, 2) for i in self.cells.get((cy + y, cx + x), ())}:
-            line, before = self.streets.line(self.streets.pieces[i]), 0.0
+            line, before, best = self.streets.line(self.streets.pieces[i]), 0.0, None
             for a, b in zip(line, line[1:]):
                 off, t = beside(p, a, b)
                 step = gap(a, b)
                 if off <= SNAP_M and (best is None or off < best[2]):
                     best = i, before + t * step, off
                 before += step
-        return best
+            if best:
+                out.append(best)
+        return sorted(out, key=lambda d: d[2])
 
-    def ways(self, start, targets):
-        """Metres from one snapped place to others, {number: metres}, up to LINK_M."""
+    def snap(self, lat, lon):
+        """The first of the doors, or None."""
+        return next(iter(self.doors(lat, lon)), None)
+
+    def ways(self, start, targets, limit=LINK_M):
+        """Metres from one snapped place to others, {number: metres}, up to a limit."""
         piece, along, off = start
-        a, b, _ = self.streets.pieces[piece]
+        a, b, _, _ = self.streets.pieces[piece]
         found, wanted = {}, defaultdict(list)
         for key, (other, there, beside_it) in targets.items():
             if other == piece:
                 found[key] = off + abs(along - there) + beside_it
-            c, d, _ = self.streets.pieces[other]
+            c, d, _, _ = self.streets.pieces[other]
             wanted[c].append((key, there + beside_it))
             wanted[d].append((key, self.size[other] - there + beside_it))
         queue, done = [(off + along, a), (off + self.size[piece] - along, b)], set()
@@ -398,7 +446,7 @@ class Finder:
         left = len(wanted)
         while queue and left:
             far, at = heapq.heappop(queue)
-            if far > LINK_M:
+            if far > limit:
                 break
             if at in done:
                 continue
@@ -411,7 +459,115 @@ class Finder:
             for to, step in self.around[at]:
                 if to not in done:
                     heapq.heappush(queue, (far + step, to))
-        return {k: m for k, m in found.items() if m <= LINK_M}
+        return {k: m for k, m in found.items() if m <= limit}
+
+
+def meet(p, q, a, b):
+    """Whether the line from p to q crosses the one from a to b."""
+    side = lambda u, v, w: (v[0] - u[0]) * (w[1] - u[1]) > (v[1] - u[1]) * (w[0] - u[0])
+    return side(p, q, a) != side(p, q, b) and side(a, b, p) != side(a, b, q)
+
+
+def join(stops, finder, walls):
+    """Joins each bus stop to the streets beside it that are far from each other on the map, such as a path and
+    the road next to it, and to its own side of a highway if the nearest street is on the other one. Returns
+    how many stops that were, of both kinds. The finder is of no use after this."""
+    streets, side = finder.streets, 100
+
+    def boxes(p, q, more=0):
+        return ((y, x) for y in range(int((min(p[0], q[0]) - more) // side), int((max(p[0], q[0]) + more) // side) + 1)
+                for x in range(int((min(p[1], q[1]) - more) // side), int((max(p[1], q[1]) + more) // side) + 1))
+
+    wall = defaultdict(list)
+    for i in range(0, len(walls), 5):
+        a, b = (walls[i], walls[i + 1]), (walls[i + 2], walls[i + 3])
+        for c in boxes(a, b):
+            wall[c].append((a, b, walls[i + 4]))
+
+    def place(door):
+        """Where a door is."""
+        line, left = streets.line(streets.pieces[door[0]]), door[1]
+        for i, (a, b) in enumerate(zip(line, line[1:])):
+            step = gap(a, b)
+            if left <= step or i == len(line) - 2:
+                t = min(1.0, left / step) if step else 0.0
+                return a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])
+            left -= step
+
+    def free(p, door):
+        """Whether nothing is in the way to a door. A divided road may be the street itself, which simplify has
+        moved a little. A side street can end in the middle of a highway, and that is too far."""
+        if door[2] < 1:
+            return True
+        q = place(door)
+        toward = lambda metres: tuple(a + max(0.0, 1 + metres / door[2]) * (b - a) for a, b in zip(p, q))
+        ends = {1: toward(-4), 2: toward(1.5)}
+        return not any(meet(p, ends[kind], a, b) for c in boxes(p, ends[2]) for a, b, kind in wall.get(c, ()))
+
+    chosen, nearest, joined, turned = {}, {}, 0, 0
+    for i, (lat, lon, mode) in enumerate(stops):
+        doors = finder.doors(lat, lon)
+        if not doors:
+            continue
+        nearest[i], p = doors[0], (lat / UNIT, lon / UNIT)
+        first = next((d for d in doors if free(p, d)), None) if mode == BUS else None
+        if first is None:  # between two highways, or a station with ways that the map may not show
+            continue
+        own = [first]
+        for d in doors:
+            if d[2] <= JOIN_M and d is not first and not streets.pieces[d[0]][3] and free(p, d) \
+                    and not any(finder.ways(c, {0: d}, ROUND_M) for c in own):
+                own.append(d)
+        if len(own) > 1 or first is not doors[0]:
+            chosen[i] = own
+            joined += len(own) > 1
+            turned += len(own) == 1
+
+    # A connection leads to the stop that it was made for. Others that it comes close to get one of their own.
+    beams, fresh = defaultdict(list), list(chosen)
+    while fresh:
+        for i in fresh:
+            p = stops[i][0] / UNIT, stops[i][1] / UNIT
+            for d in chosen[i]:
+                q = place(d)
+                for c in boxes(p, q):
+                    beams[c].append((p, q))
+        fresh = []
+        for i, d in nearest.items():
+            p = stops[i][0] / UNIT, stops[i][1] / UNIT
+            if i not in chosen and any(beside(p, a, b)[0] < d[2] for c in boxes(p, p, d[2] * 1.5) for a, b in beams.get(c, ())):
+                chosen[i] = [d]
+                fresh.append(i)
+
+    cuts = defaultdict(list)  # {piece: [(metres along it, junction)]}
+    for i, own in chosen.items():
+        stop = len(streets.lat)
+        streets.lat.append(round(stops[i][0] / UNIT))
+        streets.lon.append(round(stops[i][1] / UNIT))
+        for d in own:
+            y, x = place(d)
+            cuts[d[0]].append((d[1], len(streets.lat)))
+            streets.pieces.append((stop, len(streets.lat), array("i"), False))
+            streets.lat.append(round(y))
+            streets.lon.append(round(x))
+    for i, marks in cuts.items():
+        a, b, _, high = streets.pieces[i]
+        line, marks = streets.line(streets.pieces[i]), sorted(marks)
+        parts, part, first, done = [], [], a, 0.0
+        for p, q in zip(line, line[1:]):
+            step = gap(p, q)
+            while marks and (marks[0][0] <= done + step or q is line[-1]):
+                _, here = marks.pop(0)
+                parts.append((first, here, array("i", part), high))
+                first, part = here, []
+            done += step
+            if q is not line[-1]:
+                part += q
+        parts.append((first, b, array("i", part), high))
+        streets.pieces[i] = parts[0]
+        streets.pieces += parts[1:]
+    streets.sort()
+    return joined, turned
 
 
 def links(stops, finder):
@@ -464,7 +620,7 @@ def write(streets, path):
         step(lon - x)
         y, x = lat, lon
     last = points = 0
-    for a, b, between in streets.pieces:
+    for a, b, between, _ in streets.pieces:
         put(a - last)
         step(b - a)
         put(len(between) // 2)
@@ -483,13 +639,17 @@ def write(streets, path):
 def load(report):
     before, after, stops = open_network(NETWORK)
     path = download()
-    streets, big, small = trace(*read_map(path, surroundings(stops)))
+    ways, walls = read_map(path, surroundings(stops))
+    streets, big, small = trace(*ways)
+    del ways
     # Stop rather than replace good streets with broken ones.
     if len(streets.pieces) < 200_000 or big[0] < 5_000:
         raise ValueError(f"only {len(streets.pieces)} pieces of street, the largest group has {big[:1]} km")
+    joined, turned = join(stops, Finder(streets), walls)
     write(streets, OUT)
     report(f"Streets: {len(streets.lat)} junctions, {len(streets.pieces)} pieces, "
-           f"groups of {big[:8]} km, {small[0]} small ones with {small[1]} km left out, {OUT.stat().st_size / 1e6:.1f} MB")
+           f"groups of {big[:8]} km, {small[0]} small ones with {small[1]} km left out, "
+           f"{joined} stops joined to more than one street, {turned} to their own side of a highway, {OUT.stat().st_size / 1e6:.1f} MB")
     found, lost, off = links(stops, Finder(streets))
     save_links(NETWORK, before, after, len(stops), found)
     report(f"Walks between stops: {len(found)}, {len(lost)} without a short way on foot, {off} stops are not near a street")

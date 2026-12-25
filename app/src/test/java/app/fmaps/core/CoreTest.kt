@@ -744,6 +744,21 @@ class RealNetworkTest {
         assertTrue(overTheBridge in 600.0..1800.0)
     }
 
+    /** The way on foot between two stops on both sides of a road, which share a name. */
+    private fun across(name: String): Double? {
+        val stops = (0 until net.stopCount).filter { net.stopName[it] == name }.map { net.stopPoint[it] }
+        val (a, b) = stops.flatMap { a -> stops.map { a to it } }.filter { (a, b) -> a !== b }.minBy { (a, b) -> a.metresTo(b) }
+        assertTrue("$name: ${a.metresTo(b)}", a.metresTo(b) in 25.0..80.0)
+        return streets.Reach(a, 1200.0).metres(b)
+    }
+
+    @Test fun stopsTouchTheStreetsBesideThemButNotThoseAcrossAHighway() {
+        // The nearest street is a path here, which meets the road between the two stops only far away.
+        for (name in listOf("Kandilli Kız Anadolu Lisesi", "Beykoz Sahil Boyu")) assertTrue(name, across(name)!! < 120)
+        // Two sides of a highway, without a crossing on the map.
+        for (name in listOf("Maksi Yeni Sanayi", "İSTOÇ Oto Market", "Meşrutiyet Köyü Sapağı")) assertEquals(name, null, across(name))
+    }
+
     @Test fun nearlyAllStopsAreNextToAStreet() {
         val used = (0 until net.stopCount).filter { net.callsFrom[it + 1] > net.callsFrom[it] }
         val reach = streets.Reach(stopAt("Taksim"), 500.0)

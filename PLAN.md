@@ -34,7 +34,7 @@ What is still to do is in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 | Marmaray, M11 | TCDD's public station and travel time files | Stations and travel times only. The timetable API needs authorization, so it is not used; departures are approximate |
 | Metro, Marmaray and metrobüs tracks | OpenStreetMap route relations | All mapped in both directions; one short metrobüs ride at Avcılar is not, and comes from IETT's lines. Ferries are drawn straight |
 | Bus roads | IBB open data, `iett-hat-guzergahlari` | Published March 2026. One line on the map for each route code of the timetable. Covers 99.7% of the rides between stops; the rest are drawn straight. On 25 December 2026, moving buses on eleven busy lines were a median of 4 m from it. Its metrobüs lines have mistakes, so those come from OpenStreetMap |
-| Streets for walking | OpenStreetMap, as one file for the Marmara region from OpenStreetMap France | 319,190 junctions and 460,021 pieces of street within reach of a stop, without motorways and private roads. 15 of 14,326 stops are not near a street and keep straight lines |
+| Streets for walking | OpenStreetMap, as one file for the Marmara region from OpenStreetMap France | 322,606 junctions and 464,541 pieces of street within reach of a stop, without motorways and private roads. 15 of 14,326 stops are not near a street and keep straight lines |
 | Fallback for metro, Marmaray and ferries | IBB open data, `public-transport-gtfs-data` | Expired 31 December 2024 |
 
 Known problems in the data:
@@ -100,7 +100,8 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 
 ### 9. Real streets, a useful first screen, and a companion
 
-- Walks follow streets. Before, they were straight lines, and 3,097 pairs of stops up to 1.5 km apart had over 300 m of water between them. Now 1,430 of 102,188 links between stops are gone: those across water, and some across highways where the map has no crossing.
+- Walks follow streets. Before, they were straight lines, and 3,097 pairs of stops up to 1.5 km apart had over 300 m of water between them. Now 1,134 of 102,188 links between stops are gone, in both directions: 12 pairs of stops across water, about 380 across a highway without a crossing on the map, and about 170 where the way round is longer than 1.2 km.
+- A stop touches every street within 25 m, not only the nearest one, unless a highway, a railway, a river or one side of a divided road lies between them. Otherwise a path beside the road could make a walk of 50 m into 1.4 km. 1,008 stops needed this, and 129 more had their nearest street on the wrong side of a highway.
 - A stop counts as near up to 1.5 km of street. Walking all the way is offered up to about 2 km, and up to 5.2 km of street if it is at most 10 minutes slower.
 - The first screen shows saved and recent trips, already calculated, and up to five stops nearby with what comes next. The two nearest stations or piers always have a place there.
 - Trip alerts say when to leave, to get off and to change. "Get off at the next stop" comes after the stop before it. A later trip can have one reminder, 10 minutes before leaving.

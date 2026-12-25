@@ -35,8 +35,8 @@ A tick means built and tested on the computer. The screens still need the check 
 
 - [x] **Follow real streets.** Walks were straight lines, even across the Bosphorus. Now they follow the
   streets of OpenStreetMap, on the map and in the minutes.
-- [ ] **Missing crossings.** Some stops on both sides of a highway, such as Silivri Caddesi, lost the walk
-  between them, because the map has no crossing there. Next: look at the busiest of them and add the
+- [ ] **Missing crossings.** About 380 pairs of stops on both sides of a highway, such as Silivri Caddesi, have
+  no walk between them, because the map has no crossing there. Next: look at the busiest of them and add the
   crossing to OpenStreetMap where there is one.
 - [ ] **Speed and hills.** Everyone walks 4.1 km/h, uphill too. Next: a setting for slower walking.
 
@@ -71,7 +71,7 @@ A tick means built and tested on the computer. The screens still need the check 
 5. Open the app with location allowed, and once with it refused: the first screen makes sense both times. Compare
    a live minute under "Near you" with the bus that comes.
 6. Save a trip, search for two others, close the app and open it again: all three are there with new times.
-7. Look at a walk on the map: it follows streets, and nobody is sent through a closed gate.
+7. Look at a walk on the map: it follows streets, and nobody is sent through a closed gate or across a highway.
 8. Open a route with two buses: they have different colours, and Back shows which route is on the map.
 9. Make a whole trip with "Start trip alerts", the phone locked in a pocket, and part of it by metro. Every alert
    can be felt and comes in time. Tap the notification: the trip opens again.
