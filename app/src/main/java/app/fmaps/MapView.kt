@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
@@ -39,7 +41,12 @@ import kotlin.math.tan
 /** A small OpenStreetMap view: draggable tiles with lines and markers on top. */
 class MapView(context: Context) : View(context) {
     class Track(val points: List<Point>, val color: Int, val dashed: Boolean = false)
-    class Marker(val point: Point, val color: Int, val label: String = "", val small: Boolean = false, val icon: Drawable? = null, val onTap: (() -> Unit)? = null)
+
+    /** A ring, or a sign if it has a [label], which is written in [ink]. A [faded] one stands behind the others. */
+    class Marker(
+        val point: Point, val color: Int, val label: String = "", val small: Boolean = false, val icon: Drawable? = null,
+        val ink: Int = Color.WHITE, val faded: Boolean = false, val onTap: (() -> Unit)? = null,
+    )
 
     var tracks: List<Track> = emptyList()
         set(v) { field = v; invalidate() }
@@ -47,9 +54,23 @@ class MapView(context: Context) : View(context) {
         set(v) { field = v; invalidate() }
     var vehicles: List<Marker> = emptyList()
         set(v) { field = v; invalidate() }
+
+    /** Where the journey ends. */
+    var goal: Point? = null
+        set(v) { field = v; invalidate() }
     var me: Point? = null
         set(v) { field = v; invalidate() }
     var onLongPress: ((Point) -> Unit)? = null
+
+    /** Shows the same tiles in dark colours. */
+    var dark = false
+        set(v) {
+            field = v
+            val filter = if (v) DARK else null
+            bitmapPaint.colorFilter = filter
+            background.colorFilter = filter
+            invalidate()
+        }
 
     private val density = resources.displayMetrics.density
     private val tiles = Tiles(File(context.cacheDir, "tiles"), OfflineMap.get(context)) { postInvalidate() }
@@ -61,6 +82,7 @@ class MapView(context: Context) : View(context) {
     private var pendingFit: List<Point>? = null
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val background = Paint().apply { color = Color.rgb(0xE6, 0xE4, 0xDF) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -126,14 +148,20 @@ class MapView(context: Context) : View(context) {
         val y1 = points.maxOf(::worldY)
         val margin = 36 * density
         val sx = (width - 2 * margin) / max(x1 - x0, 1e-9)
-        val sy = (height - 2 * margin - rootInsetTop()) / max(y1 - y0, 1e-9)
+        val covered = coveredTop()
+        val sy = (height - 2 * margin - covered) / max(y1 - y0, 1e-9)
         zoom = (ln(min(sx, sy) / (256 * density)) / ln(2.0)).coerceIn(MIN_ZOOM, 16.0)
         cx = (x0 + x1) / 2
-        cy = (y0 + y1) / 2 - rootInsetTop() / 2 / worldPx()
+        cy = (y0 + y1) / 2 - covered / 2 / worldPx()
         invalidate()
     }
 
-    private fun rootInsetTop() = rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+    /** How much of the map lies under the status bar. Before Android 15 it begins below the bar. */
+    private fun coveredTop(): Int {
+        val bar = rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+        val place = IntArray(2).also(::getLocationInWindow)
+        return max(0, bar - place[1])
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         pendingFit?.let(::fit)
@@ -217,19 +245,19 @@ class MapView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(Color.rgb(0xE6, 0xE4, 0xDF))
+        canvas.drawPaint(background)
         drawTiles(canvas)
         for (t in tracks) drawTrack(canvas, t)
+        for (m in vehicles) if (m.faded) drawMarker(canvas, m)
         for (m in markers) drawMarker(canvas, m)
-        for (m in vehicles) drawMarker(canvas, m)
+        for (m in vehicles) if (!m.faded) drawMarker(canvas, m)
         me?.let {
             fill.color = Color.WHITE
             canvas.drawCircle(screenX(it), screenY(it), 9 * density, fill)
             fill.color = Color.rgb(0x1A, 0x73, 0xE8)
             canvas.drawCircle(screenX(it), screenY(it), 6.5f * density, fill)
         }
-        fill.color = Color.argb(170, 255, 255, 255) // keeps the clock readable
-        canvas.drawRect(0f, 0f, width.toFloat(), rootInsetTop().toFloat(), fill)
+        goal?.let { drawPin(canvas, screenX(it), screenY(it)) }
         drawCredit(canvas)
     }
 
@@ -293,12 +321,13 @@ class MapView(context: Context) : View(context) {
         val room = if (m.icon == null) 0f else 16 * density
         val half = (text.measureText(m.label) + room) / 2 + 7 * density
         target.set(x - half, y - 11 * density, x + half, y + 11 * density)
+        val layer = if (m.faded) canvas.saveLayerAlpha(target, 130) else -1
         fill.color = Color.WHITE
         canvas.drawRoundRect(target, 11 * density, 11 * density, fill)
         target.inset(1.5f * density, 1.5f * density)
         fill.color = m.color
         canvas.drawRoundRect(target, 10 * density, 10 * density, fill)
-        text.color = Color.WHITE
+        text.color = m.ink
         m.icon?.run {
             val left = (x - half + 6 * density).toInt()
             val size = (14 * density).toInt()
@@ -306,19 +335,36 @@ class MapView(context: Context) : View(context) {
             draw(canvas)
         }
         canvas.drawText(m.label, x - half + room + 7 * density, y + 4.3f * density, text)
+        if (layer >= 0) canvas.restoreToCount(layer)
+    }
+
+    private val pin = context.getDrawable(R.drawable.place)!!.mutate()
+    private val pinColor = context.getColor(R.color.pin)
+
+    /** The tip of the pin is at the given place. In the picture of 24 by 24, the tip is at 12, 22 and the hole at 12, 9. */
+    private fun drawPin(canvas: Canvas, x: Float, y: Float) {
+        val unit = 34 * density / 24
+        val hole = y - 13 * unit
+        fun draw(color: Int, unit: Float) {
+            pin.setTint(color)
+            pin.setBounds((x - 12 * unit).toInt(), (hole - 9 * unit).toInt(), (x + 12 * unit).toInt(), (hole + 15 * unit).toInt())
+            pin.draw(canvas)
+        }
+        draw(Color.WHITE, unit * 1.2f)
+        fill.color = Color.WHITE
+        canvas.drawCircle(x, hole, 4 * unit, fill)
+        draw(pinColor, unit)
     }
 
     private val offline = OfflineMap.get(context)
-    private val creditPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 10 * density
-        color = Color.rgb(0x33, 0x33, 0x33)
-    }
+    private val creditPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10 * density }
 
     private fun drawCredit(canvas: Canvas) {
         val source = if (offline.installed && offline.working) R.string.credit_offline else R.string.credit_online
         val credit = context.getString(source)
         val w = creditPaint.measureText(credit) + 10 * density
-        fill.color = Color.argb(200, 255, 255, 255)
+        fill.color = if (dark) Color.argb(200, 0x10, 0x18, 0x1E) else Color.argb(200, 255, 255, 255)
+        creditPaint.color = if (dark) Color.rgb(0xCC, 0xCC, 0xCC) else Color.rgb(0x33, 0x33, 0x33)
         canvas.drawRect(width - w, height - 16 * density, width.toFloat(), height.toFloat(), fill)
         canvas.drawText(credit, width - w + 5 * density, height - 4.5f * density, creditPaint)
     }
@@ -326,6 +372,23 @@ class MapView(context: Context) : View(context) {
     private companion object {
         const val MIN_ZOOM = 8.0
         const val MAX_ZOOM = 18.0
+
+        /** Turns light into dark but keeps each colour's hue: water stays blue, and main roads yellow. */
+        val DARK = ColorMatrixColorFilter(ColorMatrix().apply {
+            setScale(0.82f, 0.82f, 0.82f, 1f) // softer than pure black and white
+            preConcat(ColorMatrix(floatArrayOf(
+                0.574f, -1.430f, -0.144f, 0f, 255f,
+                -0.426f, -0.430f, -0.144f, 0f, 255f,
+                -0.426f, -1.430f, 0.856f, 0f, 255f,
+                0f, 0f, 0f, 1f, 0f,
+            )))
+            postConcat(ColorMatrix(floatArrayOf(
+                1f, 0f, 0f, 0f, 16f,
+                0f, 1f, 0f, 0f, 22f,
+                0f, 0f, 1f, 0f, 28f,
+                0f, 0f, 0f, 1f, 0f,
+            )))
+        })
     }
 }
 

@@ -1,17 +1,32 @@
 package app.fmaps.core
 
+import java.time.Duration
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 class Bus(
     val point: Point, val route: String, val towards: String,
     val nearStop: String, val seen: LocalDateTime,
-)
+) {
+    /** Seconds since the bus reported this position. */
+    fun age(now: LocalDateTime) = Duration.between(seen, now).seconds.coerceAtLeast(0).toInt()
+}
+
+/**
+ * A live bus on its way to the stop where a ride begins: how many stops and about how many seconds
+ * are left. [waiting] means that it stands at the first stop of the line until its departure.
+ */
+class Coming(val bus: Bus, val stops: Int, val seconds: Int, val waiting: Boolean)
 
 /** IETT's live position service: the request text and the reading of its reply. */
 object Live {
     const val URL = "https://api.ibb.gov.tr/iett/FiloDurum/SeferGerceklesme.asmx"
     const val ACTION = "\"http://tempuri.org/GetHatOtoKonum_json\""
+
+    /** Up to this many seconds old, a position tells where a bus is now; up to [USABLE], where it was. */
+    const val CURRENT = 180
+    const val USABLE = 600
+
     private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     private val ENTRY = Regex("""\{[^{}]*\}""")
     private val FIELD = Regex("\"(\\w+)\"\\s*:\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|([^,}\\s]+))")
@@ -61,5 +76,32 @@ object Live {
         if (named >= 0) return named
         val nearest = stops.indices.minByOrNull { net.stopPoint[stops[it]].metresTo(bus.point) } ?: return null
         return nearest.takeIf { net.stopPoint[stops[it]].metresTo(bus.point) < 600 }
+    }
+
+    /** Whether a bus goes from the first stop of a ride to its last one. Some end early or take another way. */
+    private fun serves(net: Network, ride: Ride, bus: Bus): Boolean {
+        val own = net.patternCode.indexOf(bus.route)
+        return own < 0 || net.callsBetween(net.patternStops[ride.board], net.patternStops[ride.alight]).any { net.callPattern[it] == own }
+    }
+
+    /**
+     * The buses that are still on their way to a ride, soonest first. The time left comes from the
+     * timetable and does not know about traffic. [starts] are the next departures from the line's first
+     * stop, in seconds from [now]; buses that wait there leave one after the other.
+     */
+    fun coming(net: Network, ride: Ride, buses: List<Bus>, now: LocalDateTime, starts: List<Int>): List<Coming> {
+        val first = net.stopsFrom[ride.pattern]
+        val at = ride.board - first
+        val known = buses.filter { it.age(now) <= USABLE && serves(net, ride, it) }
+            .mapNotNull { b -> stopIndex(net, ride.pattern, b)?.takeIf { it <= at }?.let { it to b } }
+        val (waiting, moving) = known.partition { it.first == 0 }
+        val reach = net.offset(ride.trip, ride.board)
+        val leaving = waiting.map { it.second }.zip(starts) { b, start -> Coming(b, at, start.coerceAtLeast(0) + reach, true) }
+        val driving = moving.mapNotNull { (i, b) ->
+            val left = reach - net.offset(ride.trip, first + i) - b.age(now)
+            // Long overdue: it has most likely passed since it was seen.
+            if (left < -CURRENT) null else Coming(b, at - i, left.coerceAtLeast(0), false)
+        }
+        return (leaving + driving).sortedBy { it.seconds }
     }
 }

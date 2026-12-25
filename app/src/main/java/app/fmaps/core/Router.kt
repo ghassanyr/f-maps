@@ -24,6 +24,7 @@ data class Journey(val legs: List<Leg>) {
     val end get() = legs.last().end
     val rides get() = legs.filterIsInstance<Ride>()
     val walkMetres get() = legs.filterIsInstance<Walk>().sumOf { it.metres }
+    val walkTime get() = legs.filterIsInstance<Walk>().sumOf { it.end - it.start }
 }
 
 private const val NEVER = Int.MAX_VALUE
@@ -40,6 +41,10 @@ class Router(private val net: Network) {
         const val CHANGE_SECONDS = 60
         const val ACCESS_METRES = 1000.0
         const val WALK_ONLY_METRES = 1500.0
+
+        /** Up to this far, walking all the way is offered if it arrives at most [WALK_LATER] seconds after the fastest ride. */
+        const val WALK_FAR_METRES = 4000.0
+        const val WALK_LATER = 600
         const val WALK_DETOUR = 1.3
         const val WALK_SPEED = 1.15
 
@@ -302,11 +307,11 @@ class Router(private val net: Network) {
 
         val journeys = ArrayList(found.values)
         val straight = from.metresTo(to)
-        if (straight <= WALK_ONLY_METRES) {
-            val walk = Walk(null, null, (straight * WALK_DETOUR).toInt(), time, time + walkSeconds(straight))
-            journeys += Journey(listOf(walk))
-        }
+        val walk = Journey(listOf(Walk(null, null, (straight * WALK_DETOUR).toInt(), time, time + walkSeconds(straight))))
+        if (straight <= WALK_ONLY_METRES) journeys += walk
         val soonest = journeys.minOfOrNull { it.end } ?: return emptyList()
+        // A long walk comes after [soonest]: it stands beside the rides and never hides a later one.
+        if (straight > WALK_ONLY_METRES && straight <= WALK_FAR_METRES && walk.end <= soonest + WALK_LATER) journeys += walk
         val tolerable = soonest + maxOf(1200, (soonest - time) / 2)
         return journeys.filter { j -> j.end <= tolerable && journeys.none { it !== j && beats(it, j) } }
             .sortedWith(compareBy({ it.end }, { it.rides.size }, { -it.start })).take(limit)

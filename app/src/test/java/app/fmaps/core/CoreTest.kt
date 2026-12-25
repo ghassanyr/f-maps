@@ -9,10 +9,11 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 /** Builds a small timetable in the format of tools/model.py. */
 private class Toy {
-    private class P(val line: Int, val stops: List<Int>, val minutes: List<Int>, val starts: List<Pair<Int, Int>>)
+    private class P(val line: Int, val stops: List<Int>, val minutes: List<Int>, val starts: List<Pair<Int, Int>>, val code: String)
 
     private val strings = ArrayList<String>()
     private val patterns = ArrayList<P>()
@@ -32,8 +33,8 @@ private class Toy {
     }
 
     /** [starts] are (minute after midnight, days). */
-    fun line(stops: List<Int>, minutes: List<Int>, vararg starts: Pair<Int, Int>) {
-        patterns += P(patterns.size, stops, minutes, starts.sortedBy { it.first })
+    fun line(stops: List<Int>, minutes: List<Int>, vararg starts: Pair<Int, Int>, code: String = "L${patterns.size}") {
+        patterns += P(patterns.size, stops, minutes, starts.sortedBy { it.first }, code)
     }
 
     fun build(): Network {
@@ -41,7 +42,7 @@ private class Toy {
         fun put(size: Int, v: Int) =
             out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array(), 0, size)
         stops.indices.forEach { text("S$it") }
-        patterns.indices.forEach { text("L$it") }
+        patterns.indices.forEach { text("L$it"); text(patterns[it].code) }
         listOf(0x50414D46, 2, 20261219, strings.size).forEach { put(4, it) }
         strings.forEach { put(2, it.length); out.write(it.toByteArray()) }
         put(4, stops.size)
@@ -56,7 +57,8 @@ private class Toy {
         put(4, patterns.size)
         for (p in patterns) {
             put(2, p.line)
-            repeat(2) { put(4, text("L${p.line}")) }
+            put(4, text(p.code))
+            put(4, text("L${p.line}"))
             put(2, p.stops.size)
             put(2, p.starts.size)
             p.stops.forEach { put(2, it) }
@@ -167,6 +169,93 @@ class ToyRouterTest {
         assertTrue(plan(a, b, at(10, 0)).first().legs.single() is Walk)
         assertTrue(Router(toy.build()).plan(toy.stops[0], Point(41.5, 28.2), SATURDAY, 0).isEmpty())
     }
+
+    @Test fun aLongerWalkIsOfferedOnlyWhenItCompetes() {
+        val (a, b) = listOf(0, 1700).map(toy::stop) // 32 minutes on foot
+        fun offered(rideMinutes: Int): List<Boolean> {
+            val net = Toy().apply { listOf(0, 1700).forEach(::stop); line(listOf(0, 1), listOf(0, rideMinutes), 600 to ALL) }.build()
+            return Router(net).plan(toy.stops[a], toy.stops[b], SATURDAY, at(10, 0)).map { it.rides.isEmpty() }
+        }
+        assertEquals(listOf(false, true), offered(25))
+        assertEquals(listOf(true, false), offered(40))
+        assertEquals(listOf(false), offered(10))
+    }
+
+    @Test fun aLongWalkDoesNotHideALaterRide() {
+        val (a, b) = listOf(0, 1700).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 5), 720 to ALL)
+        val found = plan(a, b, at(10, 0))
+        assertEquals(listOf(true, false), found.map { it.rides.isEmpty() })
+        assertEquals((1700 * 1.3 / 1.15).toInt() / 60, found[0].walkTime / 60)
+        assertEquals(0, found[1].walkTime)
+    }
+
+    @Test fun whatToTakeAfterMissingARide() {
+        val (a, b, c) = listOf(0, 8000, 16000).map(toy::stop)
+        toy.line(listOf(a, b, c), listOf(0, 10, 20), 600 to ALL, 660 to ALL)
+        toy.line(listOf(a, c), listOf(0, 10), 610 to ALL) // does not stop at b
+        toy.line(listOf(b, a), listOf(0, 10), 620 to ALL) // goes the other way
+        toy.line(listOf(a, b), listOf(0, 10), 600 to ALL, 630 to ALL) // another line that helps
+        val net = toy.build()
+        val board = Board(net)
+        val ride = Router(net).plan(toy.stops[a], toy.stops[b], SATURDAY, at(10, 0)).first().rides.single()
+        fun after(r: Ride) = board.after(r, SATURDAY)!!.let { it.line.name to it.time }
+        assertEquals("L3" to at(10, 30), after(ride))
+        assertEquals("L0" to at(11, 0), after(ride.copy(start = at(10, 30))))
+        assertEquals(at(34, 0), board.after(ride.copy(start = at(11, 0)), SATURDAY)!!.time) // the next morning
+    }
+
+    @Test fun afterTheLastRideThereIsNone() {
+        val (a, b) = listOf(0, 8000).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 10), 600 to 32) // Saturdays only
+        val net = toy.build()
+        val ride = Router(net).plan(toy.stops[a], toy.stops[b], SATURDAY, at(9, 0)).single().rides.single()
+        assertEquals(null, Board(net).after(ride, SATURDAY))
+    }
+}
+
+class ComingTest {
+    private val now = LocalDateTime.of(2026, 12, 19, 10, 0, 0)
+    private val toy = Toy()
+    private val stops = listOf(0, 1000, 2000, 3000, 4000, 5000).map(toy::stop)
+    private val net: Network
+    private val ride: Ride
+
+    init {
+        toy.line(stops, listOf(0, 5, 10, 15, 20, 25), 595 to ALL, 620 to ALL, code = "9_D_D0")
+        toy.line(stops.take(5), listOf(0, 5, 10, 15, 20), 700 to ALL, code = "9_D_D1") // ends one stop early
+        net = toy.build()
+        ride = Ride(0, 0, 3, 5, at(10, 10), at(10, 20)) // from the fourth stop to the last
+    }
+
+    private fun bus(stop: Int, age: Long = 0, route: String = "9_D_D0") =
+        Bus(toy.stops[stop], route, "", "S$stop", now.minusSeconds(age))
+
+    private fun coming(vararg buses: Bus, starts: List<Int> = emptyList()) = Live.coming(net, ride, buses.toList(), now, starts)
+
+    @Test fun busesOnTheirWayWithStopsAndMinutes() {
+        val found = coming(bus(1), bus(2, age = 60), bus(4), bus(5))
+        assertEquals(listOf(1, 2), found.map { it.stops }) // the two that have passed are gone
+        assertEquals(listOf(4 * 60, 10 * 60), found.map { it.seconds })
+    }
+
+    @Test fun aBusThatEndsEarlyOrGoesTheOtherWayDoesNotCount() {
+        assertTrue(coming(bus(1, route = "9_D_D1"), bus(1, route = "9_G_D0")).isEmpty())
+        assertEquals(1, coming(bus(1, route = "9_D_D77")).size) // not in the timetable, so it gets the benefit of the doubt
+    }
+
+    @Test fun busesAtTheFirstStopWaitForTheirDeparture() {
+        val found = coming(bus(0), bus(0, age = 300), bus(0), starts = listOf(-30, 20 * 60))
+        assertEquals(listOf(15 * 60, 35 * 60), found.map { it.seconds }) // two departures, so only two buses
+        assertTrue(found.all { it.waiting && it.stops == 3 })
+    }
+
+    @Test fun oldPositionsAreNotTakenForCurrentOnes() {
+        assertEquals(0, coming(bus(3, age = 100)).single().seconds)
+        assertTrue(coming(bus(3, age = 200)).isEmpty()) // was at the stop, and has left by now
+        assertEquals(5 * 60 + 20, coming(bus(1, age = 280)).single().seconds)
+        assertTrue(coming(bus(1, age = 601)).isEmpty())
+    }
 }
 
 class LiveTest {
@@ -239,6 +328,35 @@ class RealNetworkTest {
         assertTrue(plan("Sultanbeyli", "Avcılar", at(7, 0)).isNotEmpty())
         assertTrue(plan("Mecidiyeköy", "Zincirlikuyu", at(9, 0)).uses { it.name.startsWith("34") })
         plan("Taksim", "Kadıköy", at(2, 0), LocalDate.of(2026, 12, 20))
+    }
+
+    @Test fun afterThe15SKComesThe15S() {
+        val friday = LocalDate.of(2026, 12, 25)
+        fun stop(code: String) = net.stopPoint[net.stopCode.indexOf(code)]
+        val ride = router.plan(stop("220251"), stop("220211"), friday, at(19, 15)).flatMap { it.rides }
+            .first { net.line(it.pattern).name == "15SK" }
+        assertEquals("19:20", clock(ride.start))
+        val next = Board(net).after(ride, friday)!!
+        assertEquals("15S 19:30", "${next.line.name} ${clock(next.time)}")
+    }
+
+    @Test fun aLiveBusOnARealRide() {
+        val pattern = net.patternCode.indexOf("11H_D_D0")
+        fun position(code: String) = net.stopsFrom[pattern] + net.stopsOf(pattern).indexOfFirst { net.stopCode[it] == code }
+        val board = position("220411") // Köşk
+        val alight = position("219421")
+        // The Friday bus that the timetable has at Köşk at 19:09.
+        val trip = (net.tripsFrom[pattern] until net.tripsFrom[pattern + 1])
+            .first { net.tripDays[it].toInt() and 16 != 0 && net.time(it, board) >= at(19, 0) }
+        val ride = Ride(pattern, trip, board, alight, net.time(trip, board), net.time(trip, alight))
+        assertEquals("19:09", clock(ride.start))
+        // Ten stops before Köşk at 19:00, as in the timetable.
+        val back = net.patternStops[board - 10]
+        val now = LocalDate.of(2026, 12, 25).atTime(19, 0)
+        val bus = Bus(net.stopPoint[back], net.patternCode[pattern], "", net.stopCode[back], now)
+        val found = Live.coming(net, ride, listOf(bus), now, emptyList()).single()
+        assertEquals(10, found.stops)
+        assertTrue("${found.seconds} s", found.seconds in 7 * 60..10 * 60)
     }
 
     private val places by lazy { Places(File("src/main/assets/places.bin").readBytes()) }

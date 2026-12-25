@@ -1,2 +1,2 @@
 1. Bus timetable ends 31 December 2026. After that the app warns you and marks bus times as approximate. Once IBB publishes a new timetable, run python tools/build.py --refresh, then rebuild and reinstall.
-2. 
+   -> run python tools/build.py --refresh on a machine that can reach 

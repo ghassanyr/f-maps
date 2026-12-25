@@ -14,20 +14,45 @@ class Board(private val net: Network) {
             Direction(main, patterns, net.stopName[net.patternStops[net.stopsFrom[main + 1] - 1]])
         }.sortedByDescending { it.patterns.sumOf { p -> net.tripsFrom[p + 1] - net.tripsFrom[p] } }
 
+    /** All times a pattern leaves position [at], from the day before [date] on, in seconds after midnight of [date]. */
+    private inline fun departures(pattern: Int, at: Int, date: LocalDate, lastDay: Int, found: (Int) -> Unit) {
+        for (d in -1..lastDay) {
+            val day = Router.dayBit(date.plusDays(d.toLong()))
+            for (t in net.tripsFrom[pattern] until net.tripsFrom[pattern + 1]) {
+                if (net.tripDays[t].toInt() and day != 0) found(net.time(t, at) + d * 86_400)
+            }
+        }
+    }
+
     /** The next departures from a stop, in seconds after midnight of [date]. */
     fun next(patterns: List<Int>, stop: Int, date: LocalDate, time: Int, count: Int): List<Int> {
         val found = sortedSetOf<Int>()
         for (p in patterns) for (at in net.stopsFrom[p] until net.stopsFrom[p + 1] - 1) {
-            if (net.patternStops[at] != stop) continue
-            for (d in -1L..1L) {
-                val day = Router.dayBit(date.plusDays(d))
-                for (t in net.tripsFrom[p] until net.tripsFrom[p + 1]) {
-                    val leaves = net.time(t, at) + d.toInt() * 86_400
-                    if (leaves >= time && net.tripDays[t].toInt() and day != 0) found += leaves
+            if (net.patternStops[at] == stop) departures(p, at, date, 1) { if (it >= time) found += it }
+        }
+        return found.take(count)
+    }
+
+    class Departure(val line: Line, val time: Int)
+
+    /**
+     * What to take after missing a ride: the next departure, by any line, that goes from its first stop
+     * to its last one. Null if there is none up to two days after [date], the day the ride is counted from.
+     */
+    fun after(ride: Ride, date: LocalDate): Departure? {
+        var line = -1
+        var best = Int.MAX_VALUE
+        for (c in net.callsBetween(net.patternStops[ride.board], net.patternStops[ride.alight])) {
+            val p = net.callPattern[c]
+            departures(p, net.calls[c], date, 2) {
+                // Another line in the same minute is no help to someone who is late.
+                if (it / 60 > ride.start / 60 && it < best) {
+                    best = it
+                    line = net.patternLine[p]
                 }
             }
         }
-        return found.take(count)
+        return if (line < 0) null else Departure(net.lines[line], best)
     }
 
     /** Days that share one timetable: 0 is Monday. [times] are seconds after midnight and may pass 24 hours. */

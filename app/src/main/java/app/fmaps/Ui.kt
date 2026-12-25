@@ -32,7 +32,10 @@ class Ui(private val activity: Activity) {
     val muted = activity.getColor(R.color.muted)
     val accent = activity.getColor(R.color.accent)
     val live = activity.getColor(R.color.live)
+    val onLive = activity.getColor(R.color.on_live)
+    val pin = activity.getColor(R.color.pin)
     val walkLine = activity.getColor(R.color.walk_line)
+    val walkLineDark = activity.getColor(R.color.walk_line_dark)
     val ripple = TypedValue().also { activity.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }.resourceId
     private val notice = activity.getColor(R.color.notice)
 
@@ -254,8 +257,8 @@ class Ui(private val activity: Activity) {
         setPadding(dp(20), dp(2), 0, dp(2))
     }
 
-    /** The kind of a vehicle as a small white picture, for markers on the map. */
-    fun markerIcon(mode: Mode) = icon(iconOf(mode), Color.WHITE)
+    /** The kind of a vehicle as a small picture, for the markers of live vehicles on the map. */
+    fun markerIcon(mode: Mode) = icon(iconOf(mode), onLive)
 
     fun toast(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
 

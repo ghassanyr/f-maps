@@ -196,10 +196,13 @@ class Network(data: ByteArray) {
     /** Seconds after midnight of the service day; may pass 24 hours. */
     fun time(trip: Int, at: Int) = tripStart[trip] * 60 + offset(trip, at)
 
-    /** Indexes of all lines that go from one stop to another without a change. */
-    fun linesBetween(from: Int, to: Int): Set<Int> = (callsFrom[from] until callsFrom[from + 1]).filter { c ->
+    /** The [calls] at one stop from which the vehicle goes on to the other one. */
+    fun callsBetween(from: Int, to: Int): List<Int> = (callsFrom[from] until callsFrom[from + 1]).filter { c ->
         (calls[c] + 1 until stopsFrom[callPattern[c] + 1]).any { patternStops[it] == to }
-    }.mapTo(LinkedHashSet()) { patternLine[callPattern[it]] }
+    }
+
+    /** Indexes of all lines that go from one stop to another without a change. */
+    fun linesBetween(from: Int, to: Int): Set<Int> = callsBetween(from, to).mapTo(LinkedHashSet()) { patternLine[callPattern[it]] }
 
     fun stopsOf(pattern: Int) = patternStops.copyOfRange(stopsFrom[pattern], stopsFrom[pattern + 1])
 }

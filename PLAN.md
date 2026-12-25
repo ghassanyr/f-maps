@@ -1,7 +1,9 @@
 # f-maps plan
 
-A personal Android app for public transport in Istanbul: find a bus, see where it is now, and get a
-route between two points with the right vehicles, stops and transfers (aktarma).
+A personal Android app for public transport in Istanbul, also for family and friends: find a bus, see
+where it is now, and get a route between two points with the right vehicles, stops and transfers (aktarma).
+
+What is still to do is in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 
 ## Decisions
 
@@ -11,7 +13,7 @@ route between two points with the right vehicles, stops and transfers (aktarma).
 | Stack | Native Kotlin with Android's own views. No UI framework, as few libraries as possible (one: Mapsforge, for the offline map) |
 | Where it runs | A script on the PC builds the timetable file, which ships inside the app. The phone calculates routes itself and calls IBB directly. No server |
 | Transport | IETT buses, metro, Marmaray, ferries. No tram, funicular, cable car, minibus or dolmuş |
-| Map | Online OpenStreetMap tiles, cached on the phone. Optional offline map of central Istanbul (26 MB download from BBBike), offered on the first start and in Settings |
+| Map | Online OpenStreetMap tiles, cached on the phone. Optional offline map of central Istanbul (26 MB download from BBBike), offered on the first start and in Settings. Light or dark, by default like the phone; the dark one is the same map, recoloured |
 | Place search | A list of about 146,000 places ships in the app. A button searches online with Photon; text is sent only when it is tapped |
 | Language | English interface; stop and line names stay in Turkish |
 | Old timetables | Use the freshest source that works. If it fails, use the older data and mark times as approximate |
@@ -20,7 +22,7 @@ route between two points with the right vehicles, stops and transfers (aktarma).
 
 | Data | Source | State |
 |---|---|---|
-| Live buses | IBB `SeferGerceklesme.asmx`, `GetHatOtoKonum_json` | Works without a key. Line 500T returned 35 buses, the newest position seconds old. Limited: on 25 December 2026 it refused with "Rate limit exceeded" after 100 requests in about five minutes |
+| Live buses | IBB `SeferGerceklesme.asmx`, `GetHatOtoKonum_json` | Works without a key. Line 500T returned 35 buses, the newest position seconds old. Limited: on 25 December 2026 it refused with "Rate limit exceeded" after 100 requests in about five minutes, so the app asks once a minute |
 | Bus timetable | IBB open data, `iett-gtfs-verisi` | Published March 2026, valid to 31 December 2026 |
 | Metro timetable | Metro Istanbul API, `GetTimeTable` | Works without a key |
 | Şehir Hatları ferries | Pages on sehirhatlari.istanbul | Winter timetable, valid to 27 June 2027 |
@@ -83,6 +85,14 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 
 - Place search, offline map, settings page, timetable screen, icons, readable names.
 - **Done when:** a route can be planned from a street or building, the map works in airplane mode after the download, and every line shows its week of departures.
+
+### 8. Routes that stay true
+
+- Routes for "Leave now" renew themselves once a minute, with a fresh location. An open route stays as it is and says when to leave. A trip survives when Android closes the app.
+- Every ride names the next departure to the same stop, by any line, in case it is missed.
+- The live line shows the first bus that can still be reached, in minutes and stops. The minutes come from the timetable and do not know about traffic. Positions older than 3 minutes no longer count as "here now", and those older than 10 minutes are not shown.
+- Walking is shown in minutes. Up to 4 km, walking all the way is offered if it arrives at most 10 minutes after the fastest ride.
+- **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 25 December 2026.
 
 ## Risks
 

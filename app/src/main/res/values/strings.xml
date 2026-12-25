@@ -48,16 +48,18 @@
         <item quantity="one">%1$d change</item>
         <item quantity="other">%1$d changes</item>
     </plurals>
-    <string name="walking">walk %1$s</string>
+    <string name="walking">walk %1$s (%2$s)</string>
     <string name="approximate">approximate times</string>
     <string name="metres">%1$d m</string>
     <string name="km">%1$.1f km</string>
+    <string name="under_a_minute">under 1 min</string>
     <string name="minutes">%1$d min</string>
     <string name="hours">%1$d h %2$d min</string>
     <string name="next_day"> (next day)</string>
     <string name="destination">your destination</string>
     <string name="walk_to">Walk to %1$s</string>
     <string name="change_walk">Change: walk to %1$s</string>
+    <string name="change_same_name">Change: go to the other stop, marked “%1$s”</string>
     <string name="change_here">Change at %1$s</string>
     <string name="towards">towards %1$s</string>
     <string name="get_on">%1$s  Get on at %2$s</string>
@@ -67,16 +69,31 @@
         <item quantity="other">%1$d stops</item>
     </plurals>
     <string name="also">Also goes there: %1$s</string>
+    <string name="if_missed">If you miss it: %1$s at %2$s</string>
+    <string name="last_one">This is the last one for now</string>
+
+    <string name="leave_in">Leave in %1$s</string>
+    <string name="started">Started %1$s ago</string>
+    <string name="over">Arrival was planned for %1$s</string>
+    <string name="find_later">Find a later route</string>
     <string name="no_live_rail">Metro, Marmaray and ferries do not publish live positions. Their times come from the timetable.</string>
 
     <string name="live_loading">Looking for live buses…</string>
     <string name="live_failed">Live positions are not available right now. Trying again shortly.</string>
-    <string name="live_none">Live: no bus is on its way to this stop yet</string>
-    <string name="live_here">Live: %1$s is at this stop (%2$s)</string>
+    <string name="live_none">Live: no bus you can catch is on its way yet</string>
+    <string name="live_later">Live buses appear here half an hour before you leave.</string>
+    <string name="live_here">Live: %1$s is at this stop (seen %2$s)</string>
+    <string name="live_leaves">Live: %1$s is at this stop and leaves in about %2$s (seen %3$s)</string>
     <plurals name="live_away">
-        <item quantity="one">Live: %2$s is %1$d stop away (%3$s)</item>
-        <item quantity="other">Live: %2$s is %1$d stops away (%3$s)</item>
+        <item quantity="one">Live: %2$s in about %3$s, %1$d stop away (seen %4$s)</item>
+        <item quantity="other">Live: %2$s in about %3$s, %1$d stops away (seen %4$s)</item>
     </plurals>
+    <plurals name="live_now">
+        <item quantity="one">Live: %2$s any moment now, %1$d stop away (seen %3$s)</item>
+        <item quantity="other">Live: %2$s any moment now, %1$d stops away (seen %3$s)</item>
+    </plurals>
+    <string name="live_earlier">An earlier one passes in about %1$s, before you can be there.</string>
+    <string name="live_earlier_now">An earlier one is passing now, before you can be there.</string>
     <string name="seconds_ago">%1$d s ago</string>
     <string name="minutes_ago">%1$d min ago</string>
     <string name="bus_info">%1$s towards %2$s · %3$s</string>
@@ -93,6 +110,10 @@
         <item quantity="one">%1$d bus here now</item>
         <item quantity="other">%1$d buses here now</item>
     </plurals>
+    <plurals name="bus_near">
+        <item quantity="one">%1$d bus near here %2$s</item>
+        <item quantity="other">%1$d buses near here %2$s</item>
+    </plurals>
 
     <string name="timetables">Timetables</string>
     <string name="from_stop">From stop</string>
@@ -103,6 +124,10 @@
     <string name="timetable_note">Hours on the left, minutes on the right. Hours marked +1 are after midnight.</string>
     <string name="after_midnight">%1$02d +1</string>
 
+    <string name="map_theme">Map theme</string>
+    <string name="theme_system">Same as phone</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
     <string name="offline_map">Offline map</string>
     <string name="offline_about">A sharper map that works without internet. It covers central Istanbul, about Avcılar to Kurtköy; other areas keep using the online map. %1$d MB to download.</string>
     <string name="offline_ask">Download the offline map?</string>
