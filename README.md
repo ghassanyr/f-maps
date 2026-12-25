@@ -44,7 +44,9 @@ Do this when IBB publishes a new bus timetable (the current one ends on 31 Decem
 ferries change season, and when a line opens or closes.
 
 Read the script's output: a line starting with `!!` means that a source failed and older data was
-used for it. If something looks broken, the script stops and leaves the old file as it was.
+used for it. Without the rail tracks, metro and Marmaray are drawn as straight lines; run the script
+again without `--refresh` to retry only what failed. If something looks broken, the script stops and
+leaves the old file as it was.
 
 Marmaray and M11 intervals are typed in by hand in `tools/rail.py`, because TCDD does not publish
 departure times openly. Change them there when TCDD announces new ones.
@@ -54,7 +56,7 @@ departure times openly. Change them there when TCDD announces new ones.
 | Path | Holds |
 |---|---|
 | `tools/` | The timetable builder: one file per source, `model.py` for the file format |
-| `app/src/main/assets/network.bin` | The built timetable |
+| `app/src/main/assets/network.bin` | The built timetable, with the tracks of metro and Marmaray |
 | `app/src/main/assets/places.bin` | Streets, hospitals, shops and other places for the search box |
 | `app/src/main/assets/sea.bin` | The shape of the sea, which the offline map lacks |
 | `app/src/main/java/app/fmaps/core/` | Timetable reader, route search, live bus reader. No Android code |

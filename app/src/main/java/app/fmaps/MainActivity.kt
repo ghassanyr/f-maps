@@ -626,7 +626,7 @@ class MainActivity : Activity() {
             }
             is Ride -> {
                 val color = ui.color(net.line(leg.pattern))
-                val points = (leg.board..leg.alight).map { net.stopPoint[net.patternStops[it]] }
+                val points = net.path(leg.board, leg.alight)
                 tracks += MapView.Track(points, color)
                 markers += MapView.Marker(points.first(), color)
                 markers += MapView.Marker(points.last(), color)
@@ -699,7 +699,7 @@ class MainActivity : Activity() {
         show(ui.scroll(list))
 
         val points = stops.map { net.stopPoint[it] }
-        map.tracks = listOf(MapView.Track(points, color))
+        map.tracks = listOf(MapView.Track(net.path(net.stopsFrom[direction.main], net.stopsFrom[direction.main + 1] - 1), color))
         map.markers = points.map { MapView.Marker(it, color, small = true) }
         map.fit(points)
 

@@ -13,7 +13,7 @@ WEEKDAYS, SATURDAY, SUNDAY = 0b0011111, 0b0100000, 0b1000000
 EVERY_DAY = WEEKDAYS | SATURDAY | SUNDAY
 FRIDAY = 0b0010000
 
-MAGIC, VERSION = b"FMAP", 1
+MAGIC, VERSION = b"FMAP", 2
 WALK_LIMIT_M = 400
 INTERCHANGE_LIMIT_M = 600  # between stations and piers; some real interchanges are this long
 WALK_SPEED = 1.15  # metres per second
@@ -61,6 +61,7 @@ class Line:
 class Network:
     def __init__(self):
         self.stops, self.lines, self._by_key = [], [], {}
+        self.shapes = {}  # (stop, next stop) -> the points of the way between them, where it is known
 
     def stop(self, key, *args):
         """Add a stop once per key and return its index."""
@@ -109,8 +110,20 @@ def walks(network):
     return out
 
 
+def steps(origin, points):
+    """Each point as a step from the one before it, in 1/100,000 degree (about a metre). The first
+    step starts at the origin. Rounding does not add up along the way."""
+    lat, lon = (round(x * 1e6) for x in origin)
+    out, last = [], (0, 0)
+    for p in points:
+        here = round((p[0] * 1e6 - lat) / 10), round((p[1] * 1e6 - lon) / 10)
+        out += [here[0] - last[0], here[1] - last[1]]
+        last = here
+    return out
+
+
 def write(network, path, built):
-    """Little-endian file: header, strings, stops, lines, patterns with trips, walking links."""
+    """Little-endian file: header, strings, stops, lines, patterns with trips, walking links, shapes."""
     strings, index = [], {}
 
     def text(s):
@@ -148,6 +161,10 @@ def write(network, path, built):
     put(f"{len(first)}I", *first)
     put(f"{len(links)}H", *(b for _, b, _ in links))
     put(f"{len(links)}H", *(s for _, _, s in links))
+    put("I", len(network.shapes))
+    for (a, b), points in sorted(network.shapes.items()):
+        put("HHH", a, b, len(points))
+        put(f"{2 * len(points)}h", *steps(network.position(a), points))
 
     head = bytearray(MAGIC + struct.pack("<III", VERSION, built, len(strings)))
     for s in strings:

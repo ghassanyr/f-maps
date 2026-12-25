@@ -5,6 +5,7 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 enum class Mode(val label: String) { BUS("Bus"), METRO("Metro"), RAIL("Train"), FERRY("Ferry") }
 
@@ -51,6 +52,11 @@ class Network(data: ByteArray) {
     val walkTo: IntArray
     val walkSeconds: IntArray
 
+    /** The way between two neighbouring stops, where it is known: which part of [shapeLat] and [shapeLon], in millionths of a degree. */
+    private val shapeOf = HashMap<Int, IntRange>()
+    private val shapeLat: IntArray
+    private val shapeLon: IntArray
+
     /** Where each stop occurs in [patternStops]. */
     val callsFrom: IntArray
     val calls: IntArray
@@ -63,7 +69,7 @@ class Network(data: ByteArray) {
         val b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         fun u16() = b.short.toInt() and 0xFFFF
         require(b.int == 0x50414D46) { "not a timetable file" }
-        require(b.int == 1) { "timetable file has another version" }
+        require(b.int == 2) { "timetable file has another version" }
         built = b.int
         val strings = Array(b.int) {
             val size = u16()
@@ -126,6 +132,25 @@ class Network(data: ByteArray) {
         walksFrom = IntArray(n + 1) { b.int }
         walkTo = IntArray(w) { u16() }
         walkSeconds = IntArray(w) { u16() }
+
+        val lats = Ints()
+        val lons = Ints()
+        repeat(b.int) {
+            val from = u16()
+            val to = u16()
+            val first = lats.size
+            var lat = (stopPoint[from].lat * 1e6).roundToInt()
+            var lon = (stopPoint[from].lon * 1e6).roundToInt()
+            repeat(u16()) {
+                lat += b.short * 10
+                lon += b.short * 10
+                lats.add(lat)
+                lons.add(lon)
+            }
+            shapeOf[hop(from, to)] = first until lats.size
+        }
+        shapeLat = lats.toArray()
+        shapeLon = lons.toArray()
         require(!b.hasRemaining()) { "timetable file has extra data" }
 
         callsFrom = IntArray(n + 1)
@@ -142,6 +167,27 @@ class Network(data: ByteArray) {
     }
 
     fun line(pattern: Int) = lines[patternLine[pattern]]
+
+    private fun hop(from: Int, to: Int) = (from shl 16) or to
+
+    /**
+     * What to draw for a ride between two positions in [patternStops], from stop to stop. It follows
+     * the track where that is known and is straight elsewhere. A station can lie a little beside its
+     * track, so only the two ends are drawn to the stop itself.
+     */
+    fun path(board: Int, alight: Int): List<Point> {
+        val out = arrayListOf(stopPoint[patternStops[board]])
+        for (at in board until alight) {
+            val shape = shapeOf[hop(patternStops[at], patternStops[at + 1])]
+            if (shape != null) shape.mapTo(out) { Point(shapeLat[it] / 1e6, shapeLon[it] / 1e6) }
+            else {
+                out += stopPoint[patternStops[at]]
+                out += stopPoint[patternStops[at + 1]]
+            }
+        }
+        out += stopPoint[patternStops[alight]]
+        return out.filterIndexed { i, p -> i == 0 || p != out[i - 1] }
+    }
 
     /** Seconds from the start of a trip until it reaches a position in [patternStops]. */
     fun offset(trip: Int, at: Int): Int =

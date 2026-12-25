@@ -18,6 +18,9 @@ private class Toy {
     private val patterns = ArrayList<P>()
     val stops = ArrayList<Point>()
 
+    /** (stop, next stop) to the steps of the way between them, in 1/100,000 degree: north, east, north, east... */
+    val shapes = LinkedHashMap<Pair<Int, Int>, List<Int>>()
+
     private fun text(s: String): Int {
         if (s !in strings) strings += s
         return strings.indexOf(s)
@@ -39,7 +42,7 @@ private class Toy {
             out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array(), 0, size)
         stops.indices.forEach { text("S$it") }
         patterns.indices.forEach { text("L$it") }
-        listOf(0x50414D46, 1, 20261219, strings.size).forEach { put(4, it) }
+        listOf(0x50414D46, 2, 20261219, strings.size).forEach { put(4, it) }
         strings.forEach { put(2, it.length); out.write(it.toByteArray()) }
         put(4, stops.size)
         stops.forEachIndexed { i, s ->
@@ -68,6 +71,13 @@ private class Toy {
         (0..stops.size).forEach { i -> put(4, walks.count { it.first < i }) }
         walks.forEach { put(2, it.second) }
         walks.forEach { (a, b) -> put(2, Router.walkSeconds(stops[a].metresTo(stops[b]))) }
+        put(4, shapes.size)
+        for ((hop, steps) in shapes) {
+            put(2, hop.first)
+            put(2, hop.second)
+            put(2, steps.size / 2)
+            steps.forEach { put(2, it) }
+        }
         return Network(out.toByteArray())
     }
 }
@@ -134,6 +144,21 @@ class ToyRouterTest {
         assertEquals(at(33, 0), plan(a, b, at(23, 0)).single().start)
         // 1 January 2027 is a Friday, but a holiday.
         assertEquals(at(9, 0), plan(a, b, at(1, 0), LocalDate.of(2027, 1, 1)).single().start)
+    }
+
+    @Test fun aRideIsDrawnAlongItsTrackAndStraightWhereThereIsNone() {
+        val (a, b, c) = listOf(0, 5000, 10000).map(toy::stop)
+        toy.line(listOf(a, b, c), listOf(0, 10, 25), 600 to ALL)
+        toy.shapes[a to b] = listOf(100, 1000, 0, 3000, -100, 1959)
+        val net = toy.build()
+        val track = listOf(41.001 to 29.01, 41.001 to 29.04, 41.0 to 29.05959)
+        val (from, middle, to) = net.stopPoint
+        fun points(vararg p: Point) = p.map { "%.6f %.6f".format(it.lat, it.lon) }
+        fun drawn(board: Int, alight: Int) = points(*net.path(board, alight).toTypedArray())
+        val along = points(*track.map { Point(it.first, it.second) }.toTypedArray())
+        assertEquals(points(from) + along + points(middle), drawn(0, 1))
+        assertEquals(points(middle, to), drawn(1, 2))
+        assertEquals(points(from) + along + points(middle, to), drawn(0, 2))
     }
 
     @Test fun shortTripsAreWalkedAndFarPlacesAreNotFound() {
@@ -255,6 +280,24 @@ class RealNetworkTest {
             // The same times as the next departures on the line screen.
             val next = board.next(way.patterns, stop, monday, at(12, 0), 3).map { it / 60 }
             assertEquals(next, week[0].times.filter { it >= at(12, 0) }.take(3).map { it / 60 })
+        }
+    }
+
+    @Test fun railLinesFollowTheirTracks() {
+        for (p in 0 until net.patternCount) {
+            if (net.line(p).mode != Mode.METRO && net.line(p).mode != Mode.RAIL) continue
+            for (at in net.stopsFrom[p] until net.stopsFrom[p + 1] - 1) {
+                val a = net.stopPoint[net.patternStops[at]]
+                val b = net.stopPoint[net.patternStops[at + 1]]
+                val path = net.path(at, at + 1)
+                val name = "${net.line(p).name} ${net.stopName[net.patternStops[at]]} - ${net.stopName[net.patternStops[at + 1]]}"
+                assertEquals(name, listOf(a, b), listOf(path.first(), path.last()))
+                val length = path.zipWithNext { x, y -> x.metresTo(y) }.sum()
+                assertTrue("$name: $length m", length < 1.6 * a.metresTo(b) + 750)
+            }
+            // Drawn straight, there would be one point for each stop.
+            val whole = net.path(net.stopsFrom[p], net.stopsFrom[p + 1] - 1)
+            assertTrue("${net.line(p).name}: ${whole.size} points", whole.size > net.stopsOf(p).size)
         }
     }
 
