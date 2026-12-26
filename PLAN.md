@@ -128,6 +128,7 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - Measured on 191 random trips: walking on the first ride offered went from 19.9 to 15.6 minutes, arrival is about a minute later on average, and a search takes 43 ms instead of 36 on the PC.
 - All stops with service are on the map from street level on, on every screen. A tap opens one.
 - The first screen notices at once when location is turned on or off, or allowed in Android's settings. Before, it said "turned off" until some later refresh.
+- The phone is looked for with all of Android's sources at once (fused, GPS, network), and without a break while the app is open and nothing is known. Before, the app asked one source for 30 seconds and then began again later, which a cold start of GPS does not survive. An exact position is used at once, a rough one after five seconds, and a better one replaces it.
 - The offline map loads on the first screen. Before, "Download" led to Settings, which was confusing on the first start.
 - **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 26 December 2026.
 

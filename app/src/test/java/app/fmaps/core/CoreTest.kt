@@ -1193,4 +1193,45 @@ class MotionTest {
         assertEquals(null, corner.find(worldX(Point(41.02, 29.0)), worldY(Point(41.02, 29.0)), 60 * metre))
         assertEquals(41.005, pointAt(worldX(Point(41.005, 29.0)), worldY(Point(41.005, 29.0))).lat, 1e-9)
     }
+
+    @Test fun anExactPositionIsUsedAtOnce() {
+        val here = Point(41.0, 29.0)
+        val seek = Seek(began = 1_000, rough = false)
+        assertEquals(here, seek.hear(here, 20f, now = 1_200))
+        assertTrue(seek.over)
+        assertEquals(null, seek.hear(Point(41.1, 29.0), 5f, now = 2_000))
+    }
+
+    @Test fun aRoughPositionWaitsForABetterOne() {
+        val mast = Point(41.01, 29.0)
+        val exact = Point(41.0, 29.0)
+        val seek = Seek(began = 0, rough = false)
+        assertEquals(null, seek.hear(mast, 900f, now = 500))
+        assertEquals("better than nothing", mast, seek.look(Seek.PATIENCE))
+        assertFalse(seek.over)
+        assertEquals("said already", null, seek.look(Seek.PATIENCE + 1_000))
+        assertEquals("a worse one changes nothing", null, seek.hear(Point(41.05, 29.0), 3_000f, now = 9_000))
+        assertEquals(exact, seek.hear(exact, 15f, now = 20_000))
+        assertTrue(seek.over)
+    }
+
+    @Test fun theSearchGoesOnUntilSomethingIsFound() {
+        val here = Point(41.0, 29.0)
+        val cold = Seek(began = 0, rough = false)
+        assertEquals(null, cold.look(Seek.LIMIT))
+        assertFalse("GPS may need minutes", cold.over)
+        assertEquals(here, cold.hear(here, 400f, now = 180_000))
+        assertTrue(cold.over)
+
+        val rough = Seek(began = 0, rough = false)
+        rough.hear(here, 400f, now = 100)
+        assertEquals(here, rough.look(Seek.PATIENCE))
+        rough.look(Seek.LIMIT)
+        assertTrue("a rough one is enough in the end", rough.over)
+    }
+
+    @Test fun whoAllowsOnlyTheRoughPositionDoesNotWait() {
+        val here = Point(41.0, 29.0)
+        assertEquals(here, Seek(began = 0, rough = true).hear(here, 2_000f, now = 100))
+    }
 }

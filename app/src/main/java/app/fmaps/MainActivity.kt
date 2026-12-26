@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
+import android.location.LocationListener
 import android.location.LocationManager
 import android.location.LocationRequest
 import android.os.Build
@@ -50,6 +51,7 @@ import app.fmaps.core.Point
 import app.fmaps.core.Ride
 import app.fmaps.core.Router
 import app.fmaps.core.Search
+import app.fmaps.core.Seek
 import app.fmaps.core.Service
 import app.fmaps.core.Spot
 import app.fmaps.core.Stops
@@ -68,6 +70,9 @@ import java.util.concurrent.Executors
 private const val REFRESH_MS = 60_000L
 private const val UPDATE_MS = 15_000L
 private const val RELOCATE_MS = 120_000L
+
+/** After this time without a position, the app says so. It still goes on looking. */
+private const val LOCATE_MS = 30_000L
 
 /** The first screen shows this many stops within ten minutes on foot, with this many lines each. */
 private const val NEAR_METRES = 690.0
@@ -329,12 +334,14 @@ class MainActivity : Activity() {
         super.onStart()
         visible = true
         registerReceiver(switched, IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION).apply { addAction(LocationManager.MODE_CHANGED_ACTION) })
+        if (seek != null && mayLocate()) listen()
         if (!locationChanged()) ticker.run()
     }
 
     override fun onStop() {
         visible = false
         unregisterReceiver(switched)
+        getSystemService(LocationManager::class.java).removeUpdates(listener) // onStart goes on with it
         main.removeCallbacks(ticker)
         super.onStop()
     }
@@ -772,15 +779,17 @@ class MainActivity : Activity() {
             }.apply { gravity = Gravity.CENTER_VERTICAL })
         }
 
+        fun lost(trip: Trip) = here == null && (trip.from.mine || trip.to.mine)
         fun fillPlans() = rows.forEach { row ->
             val lines = row.view.lines
             lines.removeAllViews()
             val j = plans[row.trip]
-            val lost = here == null && (row.trip.from.mine || row.trip.to.mine)
+            val lost = lost(row.trip)
             fun say(text: Int) = lines.addView(ui.text(getString(text), 13f, ui.muted))
             when {
                 lost && !mayLocate() -> say(R.string.trip_no_location)
-                lost -> say(noPlace ?: R.string.trip_waiting)
+                lost && row === rows.first { lost(it.trip) } -> say(noPlace ?: R.string.trip_waiting)
+                lost -> say(noPlace?.takeIf { it == R.string.location_off } ?: R.string.trip_waiting) // the long advice is said once
                 row.trip !in plans -> lines.addView(ui.placeholder(22, 110))
                 j == null -> say(R.string.trip_none)
                 j.rides.isEmpty() -> say(R.string.walk_only)
@@ -1139,13 +1148,7 @@ class MainActivity : Activity() {
 
     private fun locate(end: End) {
         if (!mayLocate()) return askForLocation { locate(end) }
-        val started = position { p ->
-            if (p == null) ui.toast(getString(R.string.no_location)) else {
-                here = p
-                located = SystemClock.elapsedRealtime()
-                set(end, myPlace(p))
-            }
-        }
+        val started = position { p -> if (p == null) ui.toast(getString(notFound())) else set(end, myPlace(p)) }
         ui.toast(getString(if (started) R.string.locating else R.string.location_off))
     }
 
@@ -1160,10 +1163,9 @@ class MainActivity : Activity() {
         if (known != null) show(known)
         val started = position { p ->
             if (p == null) {
-                if (known == null) ui.toast(getString(R.string.no_location))
+                if (known == null) ui.toast(getString(notFound()))
                 return@position
             }
-            here = p
             if (known == null || known.metresTo(p) > 30) show(p)
         }
         if (known == null || !started) ui.toast(getString(if (started) R.string.locating else R.string.location_off))
@@ -1184,6 +1186,7 @@ class MainActivity : Activity() {
         val can = mayLocate() && whereabouts(getSystemService(LocationManager::class.java)) != null
         val before = findable
         findable = can
+        if (!can) stopSeeking()
         if (before == null || before == can) return false
         located = -RELOCATE_MS
         refreshNow()
@@ -1193,28 +1196,24 @@ class MainActivity : Activity() {
     /** Why the first screen has no location yet, if there is a reason. */
     private var noPlace: Int? = null
 
-    /**
-     * Finds the phone for the first screen, unless that was done a moment ago. [then] is called when it is
-     * known to have moved: at once with the last position that the phone remembers, and again with a new one.
-     * It is also called when the phone cannot be found at all.
-     */
-    @SuppressLint("MissingPermission") // checked by mayLocate
+    /** What to say while the phone has not been found. Without the network's help, that rarely works indoors. */
+    private fun notFound(): Int {
+        val manager = getSystemService(LocationManager::class.java)
+        val network = LocationManager.NETWORK_PROVIDER
+        return if (network in manager.allProviders && !manager.isProviderEnabled(network)) R.string.no_location_accuracy else R.string.no_location
+    }
+
+    /** What the first screen does when the phone has moved, or when there is something to say about its location. */
+    private var onMoved: () -> Unit = {}
+
+    /** Finds the phone for the first screen, unless that was done a moment ago. [then] is called each time that something is new. */
     private fun findMe(then: () -> Unit) {
+        onMoved = then
         // As long as nothing is known, it is worth another try each time.
         if (!mayLocate() || here != null && SystemClock.elapsedRealtime() - located < RELOCATE_MS) return
         located = SystemClock.elapsedRealtime()
-        fun found(p: Point?) {
-            val old = here
-            if (p == null && old != null || p != null && old != null && old.metresTo(p) < 50) return
-            noPlace = if (p == null) R.string.no_location else null
-            if (p != null) here = p
-            then()
-        }
-        val manager = getSystemService(LocationManager::class.java)
-        if (here == null) manager.allProviders.mapNotNull { manager.getLastKnownLocation(it) }.maxByOrNull { it.elapsedRealtimeNanos }
-            ?.takeIf { SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < 10 * 60_000_000_000L }
-            ?.let { found(Point(it.latitude, it.longitude)) }
-        val started = position(::found)
+        if (here == null) remembered(10 * 60_000L)?.let { here = it; then() }
+        val started = seek()
         if (here != null) return
         if (!started) noPlace = R.string.location_off
         else if (noPlace == R.string.location_off) noPlace = null // it is on now, and the phone is being looked for
@@ -1222,17 +1221,94 @@ class MainActivity : Activity() {
         then()
     }
 
-    /** Asks for the phone's position, which may be null. Returns false if location is turned off or not allowed. */
-    private fun position(then: (Point?) -> Unit): Boolean {
-        if (!mayLocate()) return false
+    /** The last position that any source of the phone remembers, if it is not older than [age] in milliseconds. */
+    @SuppressLint("MissingPermission") // only called if mayLocate
+    private fun remembered(age: Long): Point? {
         val manager = getSystemService(LocationManager::class.java)
-        val provider = whereabouts(manager) ?: return false
-        // The default quality would leave GPS off.
-        val request = LocationRequest.Builder(0).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).setDurationMillis(30_000).build()
-        manager.getCurrentLocation(provider, request, null, mainExecutor) { spot ->
-            if (!isDestroyed) then(spot?.let { Point(it.latitude, it.longitude) })
+        return manager.allProviders.mapNotNull { manager.getLastKnownLocation(it) }.maxByOrNull { it.elapsedRealtimeNanos }
+            ?.takeIf { SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < age * 1_000_000 }
+            ?.let { Point(it.latitude, it.longitude) }
+    }
+
+    /** The search for the phone that is going on. */
+    private var seek: Seek? = null
+
+    /** Those who wait for the position. */
+    private val askers = ArrayList<(Point?) -> Unit>()
+    private val listener = LocationListener { spot ->
+        // Without a known accuracy it may be anything, so it counts as rough.
+        val metres = if (spot.hasAccuracy()) spot.accuracy else Float.MAX_VALUE
+        tell(seek?.hear(Point(spot.latitude, spot.longitude), metres, SystemClock.elapsedRealtime()))
+    }
+    private val lookAgain = Runnable { tell(seek?.look(SystemClock.elapsedRealtime())) }
+    private val sayNothingYet = Runnable {
+        if (here == null && seek != null) {
+            noPlace = notFound()
+            onMoved()
         }
+    }
+
+    /**
+     * Asks for the phone's position. [then] gets it once, or null if it takes long. The search goes on after that.
+     * Returns false if location is turned off or not allowed.
+     */
+    private fun position(then: (Point?) -> Unit): Boolean {
+        if (!seek()) return false
+        val rough = seek?.told
+        if (rough != null) { // better than waiting for one that may not come
+            main.post { if (!isDestroyed) then(rough) }
+            return true
+        }
+        askers += then
+        main.postDelayed({ if (!isDestroyed && askers.remove(then)) then(null) }, LOCATE_MS)
         return true
+    }
+
+    /** Starts to look for the phone, if that is not going on already. Returns false if location is turned off or not allowed. */
+    private fun seek(): Boolean {
+        if (!mayLocate() || whereabouts(getSystemService(LocationManager::class.java)) == null) return false
+        if (seek != null) return true
+        val exact = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        seek = Seek(SystemClock.elapsedRealtime(), rough = !exact)
+        listen()
+        main.postDelayed(lookAgain, Seek.PATIENCE)
+        main.postDelayed(lookAgain, Seek.LIMIT)
+        main.postDelayed(sayNothingYet, LOCATE_MS)
+        return true
+    }
+
+    /**
+     * Listens to every source at once, also to those that are off: they join in when they are turned on. One alone can
+     * stay silent, such as GPS indoors, and one short question is often over before GPS has found its satellites.
+     */
+    @SuppressLint("MissingPermission") // only called if mayLocate
+    private fun listen() {
+        val manager = getSystemService(LocationManager::class.java)
+        // The default quality would leave GPS off.
+        val request = LocationRequest.Builder(1000).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
+        for (source in SOURCES) if (source in manager.allProviders) runCatching { manager.requestLocationUpdates(source, request, mainExecutor, listener) }
+    }
+
+    private fun stopSeeking() {
+        seek = null
+        getSystemService(LocationManager::class.java).removeUpdates(listener)
+        for (r in listOf(lookAgain, sayNothingYet)) main.removeCallbacks(r)
+    }
+
+    /** Uses a position that has just been found, and ends the search if it is good. */
+    private fun tell(p: Point?) {
+        if (seek?.over == true) stopSeeking()
+        if (p == null || isDestroyed) return
+        val old = here
+        here = p
+        noPlace = null
+        located = SystemClock.elapsedRealtime()
+        val asked = askers.toList()
+        askers.clear()
+        for (then in asked) then(p)
+        if (old != null && old.metresTo(p) < 50) return
+        onMoved()
+        if (asked.isEmpty()) results?.takeIf { it.open }?.let { moved(p) }
     }
 
     /** When the phone was last located, in the time of [SystemClock.elapsedRealtime]. */
@@ -1244,13 +1320,17 @@ class MainActivity : Activity() {
         val b = to ?: return
         if (leaveAt != null || !a.mine && !b.mine || SystemClock.elapsedRealtime() - located < RELOCATE_MS) return
         located = SystemClock.elapsedRealtime()
-        position { p ->
-            if (p == null || journeys == null || results?.open != true || from !== a || to !== b) return@position
-            here = p
-            if (p.metresTo((if (a.mine) a else b).point) < 50) return@position
-            fun moved(place: Place) = if (place.mine) Place(place.name, p, mine = true) else place
-            calculate(moved(a), moved(b), now(), quiet = true)
-        }
+        position { p -> if (p != null && from === a && to === b) moved(p) }
+    }
+
+    /** Plans the journeys on the screen again from where the phone is now. */
+    private fun moved(p: Point) {
+        val a = from ?: return
+        val b = to ?: return
+        if (leaveAt != null || !a.mine && !b.mine || journeys == null || results?.open != true) return
+        if (p.metresTo((if (a.mine) a else b).point) < 50) return
+        fun there(place: Place) = if (place.mine) Place(place.name, p, mine = true) else place
+        calculate(there(a), there(b), now(), quiet = true)
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {

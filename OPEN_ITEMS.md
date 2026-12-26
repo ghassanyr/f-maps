@@ -79,6 +79,7 @@ The new design first, because everything else is done with it:
 10. Drag the map over a busy district at street level: the signs of the stops do not make it stutter. Tap one.
 11. Look up routes that you know: they start at the stop that you would choose, and little walking comes first.
 12. Turn location off, open the app, and turn it on from the quick settings: "Near you" fills by itself.
+    Do it indoors too. If it takes long, the first trip says what helps, and the app goes on looking.
 
 Then the rest:
 

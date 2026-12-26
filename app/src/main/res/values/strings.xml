@@ -93,7 +93,8 @@
     <string name="locating">Finding your location…</string>
     <string name="location_off">Location is turned off on this phone.</string>
     <string name="location_denied">Without location access, choose a stop or a point on the map.</string>
-    <string name="no_location">Your location could not be found. Try again outdoors.</string>
+    <string name="no_location">Still looking for you. It is quicker near a window or outdoors.</string>
+    <string name="no_location_accuracy">Still looking. Indoors, turn on “Location Accuracy” in Android’s settings.</string>
 
     <string name="walk_only">Walk all the way</string>
     <string name="no_change">No changes</string>

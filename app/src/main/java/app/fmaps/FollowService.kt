@@ -228,7 +228,9 @@ class FollowService : Service() {
     }
 }
 
+/** What can find the phone, the best first. */
+val SOURCES = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+
 /** What finds the phone best, or null if location is turned off. */
 fun whereabouts(manager: LocationManager): String? =
-    listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-        .firstOrNull { it in manager.allProviders && manager.isProviderEnabled(it) }
+    SOURCES.firstOrNull { it in manager.allProviders && manager.isProviderEnabled(it) }
