@@ -54,6 +54,16 @@ class Router(private val net: Network, private val streets: Streets? = null) {
         const val WALK_FAR_METRES = 5200.0
         const val WALK_LATER = 600
 
+        /** A longer walk all the way is what people want least, so it comes after every ride. */
+        const val WALK_LAST = 1200
+
+        /** A change is worth this many seconds to people, on top of the time that it takes: it is a bother, and it can go wrong. */
+        const val CHANGE_COSTS = 300
+
+        /** Stops this near are always worth a search of their own, and those hardly further than the nearest one. */
+        private const val CLOSE_METRES = 400
+        private const val CLOSE_MORE = 150
+
         /** Someone this near to a stop is there already. */
         private const val AT_STOP = 32
         const val WALK_DETOUR = 1.3
@@ -278,10 +288,15 @@ class Router(private val net: Network, private val streets: Streets? = null) {
         rides.reverse()
         changes.reverse()
 
+        for (i in 0 until rides.size - 1) changes[i] = change(rides, i, changes[i])
+
         // Leave as late as possible while still making every connection.
         for (i in rides.size - 2 downTo 0) {
             rides[i] = latest(rides[i], rides[i + 1].start - changes[i] - CHANGE_SECONDS, days)
         }
+
+        rides[0] = nearestBoard(rides[0], access, time)
+        rides[rides.size - 1] = nearestAlight(rides.last(), egress)
 
         val legs = ArrayList<Leg>()
         val firstStop = net.patternStops[rides[0].board]
@@ -305,6 +320,69 @@ class Router(private val net: Network, private val streets: Streets? = null) {
         return Journey(legs)
     }
 
+    /** What to add to the times of a trip, which count from its own midnight. */
+    private fun shiftOf(ride: Ride) = ride.start - net.time(ride.trip, ride.board)
+
+    // The search gets on a vehicle at the first stop where that is possible, and off where it arrives first. The same
+    // vehicle may stop closer. In the three choices below, a minute on foot counts as much as two on the way.
+
+    /** Gets on the same vehicle where that saves the most. */
+    private fun nearestBoard(ride: Ride, access: IntArray, time: Int): Ride {
+        val shift = shiftOf(ride)
+        fun leaves(at: Int) = net.time(ride.trip, at) + shift
+        fun walk(at: Int) = access[net.patternStops[at]].let { if (it < 0) NEVER else secondsFor(it.toDouble()) }
+        var best = ride.board
+        for (at in net.stopsFrom[ride.pattern] until ride.alight) {
+            val walk = walk(at)
+            if (walk == NEVER || time + walk > leaves(at)) continue
+            if (2 * walk - leaves(at) < 2 * walk(best) - leaves(best)) best = at
+        }
+        return ride.copy(board = best, start = leaves(best))
+    }
+
+    /** Gets off the same vehicle where that saves the most. */
+    private fun nearestAlight(ride: Ride, egress: IntArray): Ride {
+        val shift = shiftOf(ride)
+        fun arrives(at: Int) = net.time(ride.trip, at) + shift
+        fun walk(at: Int) = egress[net.patternStops[at]].let { if (it < 0) NEVER else secondsFor(it.toDouble()) }
+        var best = ride.alight
+        for (at in ride.board + 1 until net.stopsFrom[ride.pattern + 1]) {
+            val walk = walk(at)
+            if (walk != NEVER && 2 * walk + arrives(at) < 2 * walk(best) + arrives(best)) best = at
+        }
+        return ride.copy(alight = best, end = arrives(best))
+    }
+
+    /** Changes between two vehicles where the walk is shortest. It takes [walk] seconds so far. Returns what it takes then. */
+    private fun change(rides: MutableList<Ride>, i: Int, walk: Int): Int {
+        if (walk == 0) return 0
+        val a = rides[i]
+        val b = rides[i + 1]
+        val shiftA = shiftOf(a)
+        val shiftB = shiftOf(b)
+        val boards = HashMap<Int, Int>() // the last time that the second vehicle is at a stop
+        for (at in net.stopsFrom[b.pattern] until b.alight) boards[net.patternStops[at]] = at
+        var best = walk
+        var off = a.alight
+        var on = b.board
+        for (at in a.board + 1 until net.stopsFrom[a.pattern + 1]) {
+            val ready = net.time(a.trip, at) + shiftA + CHANGE_SECONDS
+            fun offer(stop: Int, seconds: Int) {
+                val board = boards[stop] ?: return
+                if (seconds >= best || ready + seconds > net.time(b.trip, board) + shiftB) return
+                best = seconds
+                off = at
+                on = board
+            }
+            val stop = net.patternStops[at]
+            offer(stop, 0)
+            for (w in net.walksFrom[stop] until net.walksFrom[stop + 1]) offer(net.walkTo[w], net.walkSeconds[w])
+        }
+        rides[i] = a.copy(alight = off, end = net.time(a.trip, off) + shiftA)
+        rides[i + 1] = b.copy(board = on, start = net.time(b.trip, on) + shiftB)
+        return best
+    }
+
     private fun latest(ride: Ride, deadline: Int, days: IntArray): Ride {
         var best = ride
         for (d in 0..2) {
@@ -319,7 +397,13 @@ class Router(private val net: Network, private val streets: Streets? = null) {
         return best
     }
 
-    /** Several sensible journeys, earliest arrival first. */
+    /** Only the stops that are close, or null if there are no others. */
+    private fun closeOf(walks: IntArray): IntArray? {
+        val most = maxOf(CLOSE_METRES, (walks.filter { it >= 0 }.minOrNull() ?: return null) + CLOSE_MORE)
+        return if (walks.none { it > most }) null else IntArray(walks.size) { if (walks[it] > most) -1 else walks[it] }
+    }
+
+    /** Several sensible journeys. Those that arrive early with little walking come first, and a long walk comes last. */
     @Synchronized fun plan(from: Point, to: Point, date: LocalDate, time: Int, limit: Int = 6): List<Journey> {
         val days = intArrayOf(dayBit(date.minusDays(1)), dayBit(date), dayBit(date.plusDays(1)))
         val found = LinkedHashMap<List<Any>, Journey>()
@@ -344,16 +428,23 @@ class Router(private val net: Network, private val streets: Streets? = null) {
             search(access, egress, days, time, lines).forEach(::keep)
         }
 
-        val journeys = ArrayList(found.values)
+        // The fastest journeys may hide one that is a little slower and has much less walking.
+        val near = closeOf(access)
+        val nearEnd = closeOf(egress)
+        if (near != null || nearEnd != null) search(near ?: access, nearEnd ?: egress, days, time, emptySet()).forEach(::keep)
+
         val metres = if (straight <= WALK_FAR_METRES) feet.metres(to) else null
         val walk = metres?.let { Journey(listOf(Walk(null, null, it.toInt(), time, time + secondsFor(it)))) }
-        if (walk != null && metres <= WALK_ONLY_METRES) journeys += walk
-        val soonest = journeys.minOfOrNull { it.end } ?: return emptyList()
-        // A long walk comes after [soonest]: it stands beside the rides and never hides a later one.
-        if (walk != null && metres > WALK_ONLY_METRES && walk.end <= soonest + WALK_LATER) journeys += walk
-        val tolerable = soonest + maxOf(1200, (soonest - time) / 2)
-        return journeys.filter { j -> j.end <= tolerable && journeys.none { it !== j && beats(it, j) } }
-            .sortedWith(compareBy({ it.end }, { it.rides.size }, { -it.start })).take(limit)
+        val far = walk != null && walk.walkTime > WALK_LAST
+        val journeys = ArrayList(found.values)
+        if (walk != null && !far) journeys += walk
+        val soonest = journeys.minOfOrNull { it.end }
+        // A long walk stands behind the rides and has no say in which of them are too late.
+        val also = listOfNotNull(walk.takeIf { far && (soonest == null || metres!! <= WALK_ONLY_METRES || it!!.end <= soonest + WALK_LATER) })
+        val tolerable = if (soonest == null) 0 else soonest + maxOf(1200, (soonest - time) / 2)
+        val sensible = journeys.filter { j -> j.end <= tolerable && (journeys + also).none { it !== j && beats(it, j) } }
+            .sortedWith(compareBy(::burden, { it.end }, { it.rides.size }, { -it.start }))
+        return (sensible.take(limit - also.size) + also)
             .map { j -> if (streets == null) j else withPaths(j, feet, last, to) }
     }
 
@@ -375,6 +466,9 @@ class Router(private val net: Network, private val streets: Streets? = null) {
         val below = listOf(a, b).all { net.stopMode[it] == Mode.METRO || net.stopMode[it] == Mode.RAIL }
         return if (below) listOf(net.stopPoint[a], net.stopPoint[b]) else Feet(net.stopPoint[a], ACCESS_METRES).path(net.stopPoint[b])
     }
+
+    /** What a journey asks of people: a late arrival, walking, which counts twice, and changes. */
+    private fun burden(j: Journey) = j.end + j.walkTime + CHANGE_COSTS * maxOf(0, j.rides.size - 1)
 
     /** No worse in any way that matters, and clearly better in one. */
     private fun beats(a: Journey, b: Journey): Boolean {

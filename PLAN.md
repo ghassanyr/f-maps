@@ -18,6 +18,7 @@ What is still to do is in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 | Motion | Everything that changes can be followed: contents slide, the map flies, the panel is a spring that keeps the speed of the finger. The map moves by itself only as an answer to a tap, never because of news. All of it is off when Android's "Remove animations" is on |
 | Place search | A list of about 146,000 places ships in the app. A button searches online with Photon; text is sent only when it is tapped |
 | Walking | Along the streets of OpenStreetMap, which ship in the app. No way on foot means no walk. Hills and stairs do not count |
+| Order of routes | People want to walk little. A minute on foot counts as two, and each change as five more. Walking all the way for more than 20 minutes always comes last |
 | Following a trip | By GPS, only after a tap on "Start trip alerts" and only until arrival. On a ride the place counts, not the clock; without a position, as in the metro, the timetable does |
 | Language | English interface; stop and line names stay in Turkish |
 | Old timetables | Use the freshest source that works. If it fails, use the older data and mark times as approximate. When a timetable has ended, say so once and not on every route |
@@ -119,6 +120,16 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - Live buses glide to their new place along the line. They are told apart by the number of the vehicle, which IBB always sent and the app now reads.
 - From Android 14 on, the open screen follows the finger during the gesture for "back".
 - **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. The feel was approved with a prototype in the browser. The app itself was built and tested without a phone on 26 December 2026, where its real screens were touched and photographed by a test tool.
+
+### 11. Less walking, and stops on the map
+
+- A route used to board at the first stop where the bus could be caught, even if the same bus stopped closer a minute later. Now getting on, getting off and changing each use the stop of the same vehicles that costs the least time and walking.
+- Routes are ordered by arrival, walking and changes, not by arrival alone. One more search looks only at stops close by, because the fastest route can hide one with less walking.
+- Measured on 191 random trips: walking on the first ride offered went from 19.9 to 15.6 minutes, arrival is about a minute later on average, and a search takes 43 ms instead of 36 on the PC.
+- All stops with service are on the map from street level on, on every screen. A tap opens one.
+- The first screen notices at once when location is turned on or off, or allowed in Android's settings. Before, it said "turned off" until some later refresh.
+- The offline map loads on the first screen. Before, "Download" led to Settings, which was confusing on the first start.
+- **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 26 December 2026.
 
 ## Risks
 

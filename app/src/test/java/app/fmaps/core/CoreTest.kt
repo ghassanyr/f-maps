@@ -178,7 +178,7 @@ class ToyRouterTest {
             return Router(net).plan(toy.stops[a], toy.stops[b], SATURDAY, at(10, 0)).map { it.rides.isEmpty() }
         }
         assertEquals(listOf(false, true), offered(25))
-        assertEquals(listOf(true, false), offered(40))
+        assertEquals(listOf(false, true), offered(40)) // it arrives first, but comes last
         assertEquals(listOf(false), offered(10))
     }
 
@@ -186,9 +186,70 @@ class ToyRouterTest {
         val (a, b) = listOf(0, 1700).map(toy::stop)
         toy.line(listOf(a, b), listOf(0, 5), 720 to ALL)
         val found = plan(a, b, at(10, 0))
-        assertEquals(listOf(true, false), found.map { it.rides.isEmpty() })
-        assertEquals((1700 * 1.3 / 1.15).toInt() / 60, found[0].walkTime / 60)
-        assertEquals(0, found[1].walkTime)
+        assertEquals(listOf(false, true), found.map { it.rides.isEmpty() })
+        assertEquals((1700 * 1.3 / 1.15).toInt() / 60, found[1].walkTime / 60)
+        assertEquals(0, found[0].walkTime)
+    }
+
+    private fun Router.from(metresEast: Int, to: Int, time: Int) = plan(Point(41.0, 29.0 + metresEast / 83_900.0), toy.stops[to], SATURDAY, time)
+
+    @Test fun getsOnWhereTheSameBusIsNearest() {
+        val (a, b, c) = listOf(0, 400, 8000).map(toy::stop)
+        toy.line(listOf(a, b, c), listOf(0, 1, 20), 620 to ALL)
+        val net = toy.build()
+        val j = Router(net).from(500, c, at(10, 0)).single()
+        assertEquals(b, net.patternStops[j.rides.single().board])
+        assertEquals(at(10, 21) - 100 * 1.3 / 1.15, j.start.toDouble(), 2.0)
+        assertEquals(at(10, 40), j.end)
+    }
+
+    @Test fun doesNotWaitForTheBusWhereItHasAlreadyLeft() {
+        val (near, far, c) = listOf(100, 700, 8000).map(toy::stop)
+        toy.line(listOf(near, far, c), listOf(0, 15, 30), 600 to ALL)
+        val net = toy.build()
+        val j = Router(net).from(0, c, at(10, 1)).single { it.rides.isNotEmpty() }
+        assertEquals(far, net.patternStops[j.rides.single().board])
+        assertEquals(at(10, 30), j.end)
+    }
+
+    @Test fun getsOffWhereTheWalkIsShort() {
+        val (a, b, c) = listOf(0, 8000, 8600).map(toy::stop)
+        toy.line(listOf(a, b, c), listOf(0, 20, 28), 600 to ALL)
+        val net = toy.build()
+        // From b it is 8.8 minutes to the goal and from c 2.5, so the bus takes 8 minutes to save 6 on foot.
+        val j = Router(net).plan(toy.stops[a], Point(41.0, 29.0 + 8470 / 83_900.0), SATURDAY, at(9, 55)).first()
+        assertEquals(c, net.patternStops[j.rides.single().alight])
+        assertEquals(at(10, 28), j.rides.single().end)
+    }
+
+    @Test fun changesWhereTheWalkIsShort() {
+        val (a, b, c, d, e) = listOf(0, 8000, 8900, 9000, 16000).map(toy::stop)
+        val b2 = toy.stop(8300)
+        toy.line(listOf(a, b, c), listOf(0, 10, 13), 600 to ALL)
+        toy.line(listOf(b2, d, e), listOf(0, 2, 15), 630 to ALL)
+        val net = toy.build()
+        val j = plan(a, e, at(10, 0)).first()
+        assertEquals(listOf(c, d), listOf(net.patternStops[j.rides[0].alight], net.patternStops[j.rides[1].board]))
+        assertEquals(at(10, 45), j.end)
+        j.legs.zipWithNext { x, y -> assertTrue(x.end <= y.start) }
+    }
+
+    @Test fun littleWalkingComesBeforeALittleTime() {
+        val (near, far, c) = listOf(100, 900, 9000).map(toy::stop)
+        toy.line(listOf(far, c), listOf(0, 20), 620 to ALL)
+        toy.line(listOf(near, c), listOf(0, 25), 618 to ALL)
+        val net = toy.build()
+        val found = Router(net).from(0, c, at(10, 0))
+        assertEquals(listOf(near, far), found.map { net.patternStops[it.rides.single().board] })
+        assertTrue(found[0].end > found[1].end)
+    }
+
+    @Test fun aChangeMustSaveMoreThanAFewMinutes() {
+        val (far, near, hub, c) = listOf(500, 100, 4000, 9000).map(toy::stop)
+        toy.line(listOf(far, c), listOf(0, 30), 620 to ALL)
+        toy.line(listOf(near, hub), listOf(0, 10), 620 to ALL)
+        toy.line(listOf(hub, c), listOf(0, 14), 640 to ALL)
+        assertEquals(1, Router(toy.build()).from(0, c, at(10, 0)).first().rides.size)
     }
 
     @Test fun whatToTakeAfterMissingARide() {

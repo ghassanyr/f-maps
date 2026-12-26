@@ -214,6 +214,9 @@
     <string name="download">Download</string>
     <string name="not_now">Not now</string>
     <string name="downloading">Downloading… %1$d%%</string>
+    <string name="downloading_map">Offline map: %1$d%% loaded. Keep the app open.</string>
+    <string name="map_failed">The offline map could not be downloaded. The online map still works.</string>
+    <string name="try_again">Try again</string>
     <string name="downloading_hint">Keep the app open until it is done.</string>
     <string name="download_failed">The download did not finish. Check your connection and try again.</string>
     <string name="offline_ready">On this phone: %1$d MB, map from %2$s.</string>

@@ -79,6 +79,18 @@ class MapView(context: Context) : View(context) {
     private var stress = 0f
     private val stressing = Play()
 
+    /** Every stop of the city, in cells, so that only those in sight have to be looked at. */
+    private var stops: Map<Long, List<Marker>> = emptyMap()
+
+    /** Where the open screen has a marker of its own, so that no stop is drawn twice. */
+    private var marked = emptySet<Point>()
+
+    /** Shows these [stops] on every screen, as soon as someone is close enough to tell them apart. */
+    fun background(stops: Map<Long, List<Marker>>) {
+        this.stops = stops
+        invalidate()
+    }
+
     /** Where the phone is. */
     var me: Point? = null
         set(v) { field = v; invalidate() }
@@ -165,6 +177,7 @@ class MapView(context: Context) : View(context) {
     fun show(new: Scene) {
         val old = scene
         scene = new
+        marked = new.markers.mapTo(HashSet()) { it.point }
         val same = new.key == old.key
         // Markers that stay are left alone. If none do, the old ones fade out and the new ones in.
         val others = old.markers.none { o -> new.markers.any { it.point == o.point } }
@@ -395,7 +408,10 @@ class MapView(context: Context) : View(context) {
             fun gap(x: Double, y: Double) = hypot(toX(x) - e.x, toY(y) - e.y)
             val near = scene.markers.map { it to gap(it.x, it.y) } +
                 rolling.map { r -> var d = 0f; r.place(rolled.toDouble()) { x, y -> d = gap(x, y) }; r.marker to d }
-            near.filter { it.first.onTap != null && it.second < 28 * density }.minByOrNull { it.second }?.first?.onTap?.invoke()
+            val signs = scene.markers.filter { it.icon != null }.mapTo(HashSet()) { it.point }
+            val others = ArrayList<Pair<Marker, Float>>()
+            if (zoom >= STOPS) stopsInSight { if (it.point !in signs) others += it to gap(it.x, it.y) + 6 * density } // what belongs to the screen goes first
+            (near + others).filter { it.first.onTap != null && it.second < 28 * density }.minByOrNull { it.second }?.first?.onTap?.invoke()
             performClick()
             return true
         }
@@ -434,6 +450,7 @@ class MapView(context: Context) : View(context) {
             drawMarkers(canvas, it, 1f, beforeAlpha)
         }
         drawTracks(canvas, scene, drawn, 1f)
+        drawStops(canvas)
         for (r in rolling) if (r.marker.faded) drawVehicle(canvas, r)
         drawMarkers(canvas, scene, markersAlpha, min(1f, markersAlpha * 1.5f))
         me?.let {
@@ -592,6 +609,39 @@ class MapView(context: Context) : View(context) {
     private fun away(x: Float, y: Float) = x < -200 || y < -200 || x > width + 200 || y > height + 200
 
     /** Rings, and the signs of stops with their names where there is room for them. New ones grow to their full [size]. */
+    private inline fun stopsInSight(each: (Marker) -> Unit) {
+        val across = width / 2 / worldPx()
+        val middle = middle()
+        val up = middle / worldPx()
+        val down = (height - middle) / worldPx()
+        for (y in cell(cy - up)..cell(cy + down)) for (x in cell(cx - across)..cell(cx + across)) stops[key(x, y)]?.forEach(each)
+    }
+
+    /** All stops in sight, smaller than those that the open screen is about. */
+    private fun drawStops(canvas: Canvas) {
+        val near = (zoom - STOPS).toFloat()
+        if (near <= 0 || stops.isEmpty()) return
+        val alpha = (230 * min(1f, near / 0.4f)).toInt()
+        val r = (6.5f + 1.7f * near).coerceAtMost(10f) * density
+        val half = (r * 0.68f).toInt()
+        stopsInSight { m ->
+            if (m.point in marked) return@stopsInSight
+            val x = toX(m.x)
+            val y = toY(m.y)
+            fill.color = look.edge
+            fill.alpha = alpha
+            canvas.drawCircle(x, y, r + 1.2f * density, fill)
+            fill.color = m.color
+            fill.alpha = alpha
+            canvas.drawCircle(x, y, r, fill)
+            m.icon?.run {
+                setBounds(x.toInt() - half, y.toInt() - half, x.toInt() + half, y.toInt() + half)
+                this.alpha = alpha
+                draw(canvas)
+            }
+        }
+    }
+
     private fun drawMarkers(canvas: Canvas, s: Scene, size: Float, alpha: Float) {
         val (rings, signs) = s.markers.partition { it.icon == null }
         val solid = (255 * alpha).toInt()
@@ -721,6 +771,18 @@ class MapView(context: Context) : View(context) {
 
         /** From this level on, the signs of stops have their names. */
         private const val NAMES = 15.4
+
+        /** From this level on, all stops are on the map. */
+        private const val STOPS = 14.9
+
+        /** The stops are kept in cells as large as the tiles of this level. */
+        private const val CELLS = 32768
+
+        private fun cell(world: Double) = floor(world * CELLS).toInt()
+        private fun key(x: Int, y: Int) = (x.toLong() shl 32) or y.toLong()
+
+        /** Sorts stops into cells for [background]. This takes a moment, so it is not for the main thread. */
+        fun sorted(stops: List<Marker>): Map<Long, List<Marker>> = stops.groupBy { key(cell(it.x), cell(it.y)) }
 
         /** How many levels lie between the tiles and their overview. */
         private const val OVERVIEW = 3

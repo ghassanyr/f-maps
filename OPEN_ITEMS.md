@@ -75,21 +75,25 @@ The new design first, because everything else is done with it:
 6. Swipe back slowly from the edge and let go halfway: the screen returns to its place.
 7. Watch a busy line for two minutes: its buses glide and do not jump.
 8. Turn on "Remove animations", and then a large font: everything can still be read and used.
+9. Install without the old app and tap "Download": the first screen stays open and says how far the map is.
+10. Drag the map over a busy district at street level: the signs of the stops do not make it stutter. Tap one.
+11. Look up routes that you know: they start at the stop that you would choose, and little walking comes first.
+12. Turn location off, open the app, and turn it on from the quick settings: "Near you" fills by itself.
 
 Then the rest:
 
-9. Search with "Leave now" and wait two minutes: the times move on and the list does not jump.
-10. Open a route and switch the phone between light and dark: the same route is still open.
-11. Compare the live line with the bus that really arrives, also for a bus that waits at its first stop.
-12. Look at the pin, the walking minutes and the text for a change between stops with the same name.
-13. Open the app with location allowed, and once with it refused: the first screen makes sense both times. Compare
+13. Search with "Leave now" and wait two minutes: the times move on and the list does not jump.
+14. Open a route and switch the phone between light and dark: the same route is still open.
+15. Compare the live line with the bus that really arrives, also for a bus that waits at its first stop.
+16. Look at the pin, the walking minutes and the text for a change between stops with the same name.
+17. Open the app with location allowed, and once with it refused: the first screen makes sense both times. Compare
    a live minute under "Near you" with the bus that comes.
-14. Save a trip, search for two others, close the app and open it again: all three are there with new times.
-15. Look at a walk on the map: it follows streets, and nobody is sent through a closed gate or across a highway.
-16. Open a route with two buses: they have different colours, and Back shows which route is on the map.
-17. Make a whole trip with "Start trip alerts", the phone locked in a pocket, and part of it by metro. Every alert
+18. Save a trip, search for two others, close the app and open it again: all three are there with new times.
+19. Look at a walk on the map: it follows streets, and nobody is sent through a closed gate or across a highway.
+20. Open a route with two buses: they have different colours, and Back shows which route is on the map.
+21. Make a whole trip with "Start trip alerts", the phone locked in a pocket, and part of it by metro. Every alert
    can be felt and comes in time. Tap the notification: the trip opens again.
-18. Set a reminder for a later trip, lock the phone and wait for it.
-19. Turn TalkBack on: the handle opens and closes the panel, each screen says its name, the live line
+22. Set a reminder for a later trip, lock the phone and wait for it.
+23. Turn TalkBack on: the handle opens and closes the panel, each screen says its name, the live line
     does not talk all the time, and the map names its buses.
-20. Look at the battery after an hour of trip alerts, and at how long the app takes to start.
+24. Look at the battery after an hour of trip alerts, and at how long the app takes to start.

@@ -8,7 +8,10 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.NotificationManager
 import android.app.TimePickerDialog
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
@@ -180,6 +183,9 @@ class MainActivity : Activity() {
         /** Writes the list again after something in it has changed. */
         var fill: () -> Unit = {}
 
+        /** Says how the download of the offline map is doing. */
+        var download: () -> Unit = {}
+
         private var scene = MapView.Scene()
         private var points = emptyList<Point>()
         private var closest = CLOSE_TRIP
@@ -277,6 +283,7 @@ class MainActivity : Activity() {
         map.onLongPress = { p -> if (ready) choosePoint(p) }
         offline.onChange = { mapChanged ->
             if (mapChanged) map.reload()
+            for (s in screens) s.download()
             current?.takeIf { it.key == SETTINGS }?.fill?.invoke()
         }
 
@@ -299,6 +306,7 @@ class MainActivity : Activity() {
                     val outing = Outing.of(intent.extras)?.takeIf { trip == null && intent.action == Outing.OPEN && !it.over }
                     if (outing != null) openOuting(outing) else if (trip == null) enter(screens[0], 0) else restore(trip)
                     offerMap()
+                    showStops()
                 }.onFailure { e -> enter(messageScreen(getString(R.string.load_failed, e.message)), 0) }
             }
         }
@@ -320,11 +328,13 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         visible = true
-        ticker.run()
+        registerReceiver(switched, IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION).apply { addAction(LocationManager.MODE_CHANGED_ACTION) })
+        if (!locationChanged()) ticker.run()
     }
 
     override fun onStop() {
         visible = false
+        unregisterReceiver(switched)
         main.removeCallbacks(ticker)
         super.onStop()
     }
@@ -701,8 +711,10 @@ class MainActivity : Activity() {
     private fun homeScreen(): Screen = Screen(Head.SEARCH, getString(R.string.app_name), 0, 0.5, Sheet.At.LOW).apply {
         class Row(val trip: Trip, val view: Ui.TripRow)
         key = HOME
+        val mapNews = ui.column()
         val tripList = ui.column()
         val nearList = ui.column()
+        list.addView(mapNews)
         list.addView(tripList)
         list.addView(ui.heading(getString(R.string.near_you)), ui.inset(14))
         list.addView(nearList)
@@ -715,6 +727,28 @@ class MainActivity : Activity() {
         var day = now().toLocalDate()
         var arrivals: Arrivals? = null
         var onMap: List<Int>? = null
+
+        var percent: TextView? = null
+        var failureRead = false
+        download = {
+            val progress = offline.progress
+            val line = percent
+            if (progress != null) {
+                failureRead = false
+                val words = getString(R.string.downloading_map, progress)
+                if (line != null) line.text = words else {
+                    mapNews.removeAllViews()
+                    mapNews.addView(ui.notice(words).also { percent = it }, ui.inset(4))
+                }
+            } else {
+                percent = null
+                mapNews.removeAllViews()
+                if (offline.failed && !failureRead) {
+                    mapNews.addView(ui.notice(getString(R.string.map_failed)) { failureRead = true; download() }, ui.inset(4))
+                    mapNews.addView(ui.row().apply { addView(ui.pill(getString(R.string.try_again)) { offline.download() }) }, ui.inset(8))
+                }
+            }
+        }
 
         fun fillTrips() {
             written = trips.toString()
@@ -855,6 +889,7 @@ class MainActivity : Activity() {
         fillTrips()
         fillPlans()
         fillNear()
+        download()
     }
 
     private fun titleOf(trip: Trip) = when {
@@ -1134,6 +1169,27 @@ class MainActivity : Activity() {
         if (known == null || !started) ui.toast(getString(if (started) R.string.locating else R.string.location_off))
     }
 
+    /** Whether the phone could be found when that was last looked at, or null before the first time. */
+    private var findable: Boolean? = null
+
+    /** Android tells this when location is turned on or off, which needs no more than a swipe from the top while the app is open. */
+    private val switched = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            locationChanged()
+        }
+    }
+
+    /** Looks for the phone at once if that has become possible, and says so if it no longer is. Returns whether anything has changed. */
+    private fun locationChanged(): Boolean {
+        val can = mayLocate() && whereabouts(getSystemService(LocationManager::class.java)) != null
+        val before = findable
+        findable = can
+        if (before == null || before == can) return false
+        located = -RELOCATE_MS
+        refreshNow()
+        return true
+    }
+
     /** Why the first screen has no location yet, if there is a reason. */
     private var noPlace: Int? = null
 
@@ -1144,7 +1200,8 @@ class MainActivity : Activity() {
      */
     @SuppressLint("MissingPermission") // checked by mayLocate
     private fun findMe(then: () -> Unit) {
-        if (!mayLocate() || SystemClock.elapsedRealtime() - located < RELOCATE_MS) return
+        // As long as nothing is known, it is worth another try each time.
+        if (!mayLocate() || here != null && SystemClock.elapsedRealtime() - located < RELOCATE_MS) return
         located = SystemClock.elapsedRealtime()
         fun found(p: Point?) {
             val old = here
@@ -1157,10 +1214,12 @@ class MainActivity : Activity() {
         if (here == null) manager.allProviders.mapNotNull { manager.getLastKnownLocation(it) }.maxByOrNull { it.elapsedRealtimeNanos }
             ?.takeIf { SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < 10 * 60_000_000_000L }
             ?.let { found(Point(it.latitude, it.longitude)) }
-        if (!position(::found) && here == null) {
-            noPlace = R.string.location_off
-            then()
-        }
+        val started = position(::found)
+        if (here != null) return
+        if (!started) noPlace = R.string.location_off
+        else if (noPlace == R.string.location_off) noPlace = null // it is on now, and the phone is being looked for
+        else return
+        then()
     }
 
     /** Asks for the phone's position, which may be null. Returns false if location is turned off or not allowed. */
@@ -1596,10 +1655,28 @@ class MainActivity : Activity() {
 
     /** The signs of stops on the map. A tap opens them, except the one that is open already. */
     private fun signs(ids: List<Int>, big: Int = -1) = ids.map { s ->
-        val mode = net.stopMode[s]
-        val main = (net.callsFrom[s] until net.callsFrom[s + 1]).map { net.line(net.callPattern[it]) }.firstOrNull { it.mode == Mode.METRO }
-        MapView.Marker(net.stopPoint[s], main?.let(ui::color) ?: ui.color(mode), icon = signOf(mode), name = stopName(s), big = s == big,
+        MapView.Marker(net.stopPoint[s], colorOf(s), icon = signOf(net.stopMode[s]), name = stopName(s), big = s == big,
             onTap = if (s == big) null else { { go(stopScreen(s)) } })
+    }
+
+    /** A metro station has the colour of its line. */
+    private fun colorOf(stop: Int): Int {
+        val mode = net.stopMode[stop]
+        val metro = if (mode != Mode.METRO) null else
+            (net.callsFrom[stop] until net.callsFrom[stop + 1]).map { net.line(net.callPattern[it]) }.firstOrNull { it.mode == Mode.METRO }
+        return metro?.let(ui::color) ?: ui.color(mode)
+    }
+
+    /** Puts every stop that something calls at on the map, behind what the screens show there. */
+    private fun showStops() {
+        val icons = Mode.entries.associateWith(::signOf)
+        worker.execute {
+            val all = (0 until net.stopCount).filter { net.callsFrom[it + 1] > net.callsFrom[it] }.map { s ->
+                MapView.Marker(net.stopPoint[s], colorOf(s), icon = icons[net.stopMode[s]]) { go(stopScreen(s)) }
+            }
+            val sorted = MapView.sorted(all)
+            main.post { if (!isDestroyed) map.background(sorted) }
+        }
     }
 
     private val signs = HashMap<Mode, Drawable>()
@@ -1884,10 +1961,7 @@ class MainActivity : Activity() {
         if (memory.getBoolean(MAP_OFFERED, false) || offline.installed || offline.progress != null) return
         AlertDialog.Builder(this).setTitle(R.string.offline_ask)
             .setMessage(getString(R.string.offline_about, OfflineMap.DOWNLOAD_MB) + "\n\n" + getString(R.string.offline_later))
-            .setPositiveButton(R.string.download) { _, _ ->
-                offline.download()
-                if (current?.key != SETTINGS) go(settingsScreen())
-            }
+            .setPositiveButton(R.string.download) { _, _ -> offline.download() } // the first screen says how it is doing
             .setNegativeButton(R.string.not_now, null)
             .setOnDismissListener { memory.edit().putBoolean(MAP_OFFERED, true).apply() }
             .show()
