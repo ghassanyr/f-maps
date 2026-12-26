@@ -36,6 +36,13 @@ class Words(private val context: Context, private val net: Network) {
         return if (s < 60) string(R.string.seconds_ago, s) else string(R.string.minutes_ago, s / 60)
     }
 
+    /** What the sign of a stop says: for a bus stop, where its buses go. "Son Durak" is not a place, but the last stop. */
+    fun signOf(stop: Int): String {
+        val note = net.stopNote[stop]
+        val place = net.stopMode[stop] == Mode.BUS && note != "" && !note.replace(" ", "").startsWith("SonDurak", ignoreCase = true)
+        return if (place) string(R.string.to_place, note) else note
+    }
+
     /** Where a walk leads. Two stops on both sides of a road often share one name; the direction on their signs differs. */
     fun walkTitle(leg: Walk, change: Boolean, goal: String): String {
         val a = leg.from

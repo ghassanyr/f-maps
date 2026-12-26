@@ -2,8 +2,6 @@
 <resources>
     <string name="app_name">f-maps</string>
     <string name="map">Map</string>
-    <string name="credit_online">Online map · © OpenStreetMap contributors</string>
-    <string name="credit_offline">Offline map · © OpenStreetMap contributors</string>
     <string name="map_buses">Map. Live buses: %1$s</string>
     <string name="map_bus">%1$s near %2$s, %3$s</string>
     <string name="map_bus_somewhere">%1$s, %2$s</string>
@@ -96,6 +94,7 @@
     <string name="no_location">Still looking for you. It is quicker near a window or outdoors.</string>
     <string name="no_location_accuracy">Still looking. Indoors, turn on “Location Accuracy” in Android’s settings.</string>
 
+    <string name="or_lines">%1$s or %2$s</string>
     <string name="walk_only">Walk all the way</string>
     <string name="no_change">No changes</string>
     <plurals name="changes">
@@ -134,7 +133,6 @@
     <string name="find_later">Find a later route</string>
     <string name="follow_start">Start trip alerts</string>
     <string name="follow_stop">Stop trip alerts</string>
-    <string name="follow_hint">Follows you by GPS and tells you when to leave, get off and change, also with the phone in your pocket.</string>
     <string name="remind">Remind me 10 min before</string>
     <string name="remind_cancel">Reminder at %1$s. Cancel</string>
     <string name="follow_needs_notices">Allow notifications for f-maps to get alerts.</string>

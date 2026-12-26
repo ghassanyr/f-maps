@@ -6,8 +6,10 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
@@ -59,6 +61,8 @@ class MapView(context: Context) : View(context) {
         val points get() = tracks.flatMap { it.points }
     }
 
+    private val density = resources.displayMetrics.density
+
     private var scene = Scene()
     private var drawn = 1f
     private val drawing = Play()
@@ -94,6 +98,13 @@ class MapView(context: Context) : View(context) {
     /** Where the phone is. */
     var me: Point? = null
         set(v) { field = v; invalidate() }
+
+    /** Which way it points, in degrees from north, or null if that is not known. */
+    var heading: Float? = null
+        set(v) { field = v; if (me != null) invalidate() }
+    private val beam = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(0f, 0f, BEAM * density, intArrayOf(BLUE, BLUE and 0xFFFFFF or (0xA0 shl 24), BLUE and 0xFFFFFF), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
+    }
     private var ring = 0f
     private val ringing = Play()
 
@@ -112,7 +123,6 @@ class MapView(context: Context) : View(context) {
         }
     private var look = Look.LIGHT
 
-    private val density = resources.displayMetrics.density
     private val offline = OfflineMap.get(context)
     private val tiles = Tiles(File(context.cacheDir, "tiles"), offline) { postInvalidate() }
     private val tile = 256.0 * density
@@ -463,6 +473,14 @@ class MapView(context: Context) : View(context) {
             }
             fill.alpha = 40
             canvas.drawCircle(x, y, 20 * density, fill)
+            heading?.let { h -> // like the light of a torch
+                val r = BEAM * density
+                canvas.save()
+                canvas.translate(x, y)
+                canvas.rotate(h)
+                canvas.drawArc(-r, -r, r, r, -90 - BEAM_WIDTH / 2, BEAM_WIDTH, true, beam)
+                canvas.restore()
+            }
             fill.color = Color.WHITE
             canvas.drawCircle(x, y, 9 * density, fill)
             fill.color = BLUE
@@ -470,7 +488,6 @@ class MapView(context: Context) : View(context) {
         }
         scene.goal?.let { drawPin(canvas, toX(worldX(it)), toY(worldY(it))) }
         for (r in rolling) if (!r.marker.faded) drawVehicle(canvas, r)
-        drawCredit(canvas)
     }
 
     /** Calls [each] for all tiles of a level that are in sight. */
@@ -745,21 +762,11 @@ class MapView(context: Context) : View(context) {
         draw(look.pin, unit)
     }
 
-    private val creditPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10.5f * density; strokeWidth = 3 * density; strokeJoin = Paint.Join.ROUND }
-
-    /** Rides on the edge of the panel, and goes when there is hardly any map left. */
-    private fun drawCredit(canvas: Canvas) {
-        val alpha = ((height * 0.66f - panel) / (40 * density)).coerceIn(0f, 1f)
-        if (alpha == 0f) return
-        val source = if (offline.installed && offline.working) R.string.credit_offline else R.string.credit_online
-        write(canvas, context.getString(source), 14 * density, height - panel - 8 * density, creditPaint, look.quiet, (255 * alpha).toInt())
-    }
-
     /** The colours of what is drawn over the tiles. They belong to the map, which can be dark while the rest of the app is light. */
-    private class Look(val land: Int, val edge: Int, val ink: Int, val quiet: Int, val pin: Int) {
+    private class Look(val land: Int, val edge: Int, val ink: Int, val pin: Int) {
         companion object {
-            val LIGHT = Look(OfflineMap.LAND, Color.WHITE, rgb(0x14212B), rgb(0x55656F), rgb(0x0A6480))
-            val DARK = Look(OfflineMap.LAND_DARK, rgb(0x0B1217), rgb(0xEAF0F3), rgb(0x9DB0BB), rgb(0x6CC5E0))
+            val LIGHT = Look(OfflineMap.LAND, Color.WHITE, rgb(0x14212B), rgb(0x0A6480))
+            val DARK = Look(OfflineMap.LAND_DARK, rgb(0x0B1217), rgb(0xEAF0F3), rgb(0x6CC5E0))
             private fun rgb(v: Int) = v or (0xFF shl 24)
         }
     }
@@ -768,6 +775,10 @@ class MapView(context: Context) : View(context) {
         private val START = Point(41.02, 29.0)
         private const val MIN_ZOOM = 8.0
         private const val MAX_ZOOM = 18.0
+
+        /** How far the light reaches that shows where the phone points, and how wide it is in degrees. */
+        private const val BEAM = 58f
+        private const val BEAM_WIDTH = 56f
 
         /** From this level on, the signs of stops have their names. */
         private const val NAMES = 15.4

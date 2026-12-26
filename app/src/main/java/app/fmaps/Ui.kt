@@ -259,24 +259,39 @@ class Ui(private val activity: Activity) {
         contentDescription = "${line.mode.label} ${line.name}"
     }
 
-    /** One part of the bar of a journey. Someone walks if it has no [color]. */
-    class Part(val minutes: Int, val name: String, val color: Int?)
+    /** Stands between two rides that follow each other. */
+    fun then() = ImageView(activity).apply {
+        setImageDrawable(icon(R.drawable.chevron, muted))
+        layoutParams = ViewGroup.LayoutParams(dp(14), dp(24))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    /** One part of the bar of a journey. Someone walks if it has no [color]. [others] are lines that do as well. */
+    class Part(val minutes: Int, val name: String, val color: Int?, val others: List<String> = emptyList())
 
     /**
-     * A journey as a bar. Each part is as long as it takes, but at least as long as its name. If there is no
-     * room for all names, walks go without theirs.
+     * A journey from left to right. Only rides are blocks, so that a walk between two of them looks like the way to
+     * another place, and an arrow leads from each part to the next. A longer ride has a longer block, but each is at
+     * least as long as its name, and none fills the whole width. If there is no room for everything, walks go
+     * without their minutes, and then rides without the other lines that could be taken. If that is not enough,
+     * everything moves closer together.
      */
-    inner class Ribbon(private val parts: List<Part>, private val walkFill: Int) : View(activity) {
+    inner class Ribbon(private val parts: List<Part>) : View(activity) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = MEDIUM
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, resources.displayMetrics)
         }
+        private val letters = paint.textSize
         private val walk = icon(R.drawable.walk, muted)
+        private val arrow = icon(R.drawable.chevron, muted)
+        private val starts = FloatArray(parts.size)
         private val ends = FloatArray(parts.size)
         private var slim = false
+        private var alone = false
         private val rect = RectF()
-        private val gap = dp(3).toFloat()
-        private val iconSize = dp(14)
+        private var gap = 0f
+        private var edge = 0
+        private val iconSize = dp(15)
 
         /** The part that stands out, or -1. */
         var chosen = -1
@@ -295,14 +310,24 @@ class Ui(private val activity: Activity) {
         init {
             contentDescription = parts.joinToString(", ") { p ->
                 val time = activity.getString(R.string.minutes, p.minutes)
-                if (p.color == null) activity.getString(R.string.walking, time) else "${p.name} $time"
+                val names = p.others.fold(p.name) { a, b -> activity.getString(R.string.or_lines, a, b) }
+                if (p.color == null) activity.getString(R.string.walking, time) else "$names $time"
             }
         }
 
+        /** The names on a block. If there are many lines, the last one says how many more. */
+        private fun names(p: Part) = when {
+            alone || p.others.isEmpty() -> listOf(p.name)
+            p.others.size <= OTHERS -> listOf(p.name) + p.others
+            else -> listOf(p.name) + p.others.take(OTHERS - 1) + "+${p.others.size - OTHERS + 1}"
+        }
+
+        private fun long(names: List<String>) = names.sumOf { paint.measureText(it).toDouble() }.toFloat() + (names.size - 1) * paint.measureText(SLASH)
+
         private fun wanted(p: Part) = when {
-            p.color != null -> paint.measureText(p.name) + dp(14)
-            slim -> dp(9).toFloat()
-            else -> paint.measureText(p.name) + iconSize + dp(10)
+            p.color != null -> long(names(p)) + 2 * edge
+            slim -> iconSize.toFloat()
+            else -> paint.measureText(p.name) + iconSize + dp(2)
         }
 
         override fun onMeasure(w: Int, h: Int) {
@@ -311,14 +336,27 @@ class Ui(private val activity: Activity) {
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            val room = w - gap * (parts.size - 1)
+            fun room() = w - gap * (parts.size - 1)
+            fun sum() = parts.sumOf { wanted(it).toDouble() }.toFloat()
             slim = false
-            if (parts.sumOf { wanted(it).toDouble() } > room) slim = true
-            val sum = parts.sumOf { wanted(it).toDouble() }.toFloat()
-            val all = max(1, parts.sumOf { it.minutes })
+            alone = false
+            gap = dp(15).toFloat()
+            edge = dp(8)
+            paint.textSize = letters
+            if (sum() > room()) slim = true
+            if (sum() > room()) alone = true
+            if (sum() > room()) { // four vehicles or very large letters
+                gap = dp(12).toFloat()
+                edge = dp(4)
+                paint.textSize = letters * (room() / sum()).coerceIn(0.75f, 1f)
+            }
+            val room = room()
+            val sum = sum()
+            val ridden = max(1, parts.sumOf { if (it.color == null) 0 else it.minutes })
             var x = 0f
             parts.forEachIndexed { i, p ->
-                x += if (sum > room) wanted(p) * room / sum else wanted(p) + (room - sum) * p.minutes / all
+                starts[i] = x
+                x += if (sum > room) wanted(p) * room / sum else max(wanted(p), if (p.color == null) 0f else min(dp(WIDEST).toFloat(), wanted(p) + (room - sum) * p.minutes / ridden))
                 ends[i] = x
                 x += gap
             }
@@ -328,28 +366,44 @@ class Ui(private val activity: Activity) {
         fun partAt(x: Float) = ends.indexOfFirst { x <= it + gap / 2 }.let { if (it < 0) parts.size - 1 else it }
 
         override fun onDraw(canvas: Canvas) {
-            var x = 0f
             val base = height / 2f - paint.fontMetrics.run { ascent + descent } / 2
             parts.forEachIndexed { i, p ->
-                rect.set(x, 0f, ends[i], height.toFloat())
-                x = ends[i] + gap
+                rect.set(starts[i], 0f, ends[i], height.toFloat())
+                if (i > 0) {
+                    val half = dp(8)
+                    val x = (rect.left - gap / 2).toInt()
+                    arrow.setBounds(x - half, height / 2 - half, x + half, height / 2 + half)
+                    arrow.draw(canvas)
+                }
                 val alpha = (255 * (if (i == shown) 1f else 1 - 0.65f * dimmed)).toInt()
-                paint.color = p.color ?: walkFill
-                paint.alpha = alpha
-                canvas.drawRoundRect(rect, dp(7).toFloat(), dp(7).toFloat(), paint)
-                if (p.color == null && slim) return@forEachIndexed
-                val room = if (p.color == null) iconSize + dp(2) else 0
-                val left = max(rect.left + dp(3), rect.centerX() - (paint.measureText(p.name) + room) / 2)
                 if (p.color == null) {
-                    walk.setBounds(left.toInt(), (height - iconSize) / 2, left.toInt() + iconSize, (height + iconSize) / 2)
+                    val left = rect.left.toInt()
+                    walk.setBounds(left, (height - iconSize) / 2, left + iconSize, (height + iconSize) / 2)
                     walk.alpha = alpha
                     walk.draw(canvas)
+                    paint.color = muted
+                    paint.alpha = alpha
+                    if (!slim) canvas.drawText(p.name, rect.left + iconSize + dp(1), base, paint)
+                    return@forEachIndexed
                 }
-                paint.color = p.color?.let(::inkOn) ?: muted
+                paint.color = p.color
                 paint.alpha = alpha
+                canvas.drawRoundRect(rect, dp(7).toFloat(), dp(7).toFloat(), paint)
+                paint.color = inkOn(p.color)
                 canvas.save()
                 canvas.clipRect(rect)
-                canvas.drawText(p.name, left + room, base, paint)
+                val names = names(p)
+                var x = max(rect.left + dp(3), rect.centerX() - long(names) / 2)
+                names.forEachIndexed { n, name ->
+                    if (n > 0) {
+                        paint.alpha = alpha * 6 / 10
+                        canvas.drawText(SLASH, x, base, paint)
+                        x += paint.measureText(SLASH)
+                    }
+                    paint.alpha = alpha
+                    canvas.drawText(name, x, base, paint)
+                    x += paint.measureText(name)
+                }
                 canvas.restore()
             }
         }
@@ -413,8 +467,9 @@ class Ui(private val activity: Activity) {
         val second = text("", 13f, muted).apply { gravity = Gravity.END }
         val view = column().apply {
             gravity = Gravity.END
-            addView(first)
-            addView(second)
+            // As wide as its words, or the sign of a live time would stand at the far left.
+            addView(first, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(second, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         }
         return Times(view, first, second)
     }
@@ -628,6 +683,13 @@ class Ui(private val activity: Activity) {
     private companion object {
         /** The room at both sides of the panel. */
         const val SIDE = 16
+
+        /** What stands between lines of which any one can be taken, and how many of them there is room for beside the first. */
+        const val SLASH = "  /  "
+        const val OTHERS = 2
+
+        /** How long the block of a ride may become, unless its names need more. */
+        const val WIDEST = 104
         val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
         /** From Metro Istanbul's own line list; M11 is run by TCDD and comes from OpenStreetMap. */

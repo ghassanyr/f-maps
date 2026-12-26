@@ -109,7 +109,12 @@ class MainActivity : Activity() {
 
     /** Where the phone was last found. */
     private var here: Point? = null
-        set(v) { field = v; map.me = v }
+        set(v) {
+            field = v
+            map.me = v
+            if (v != null && visible) compass.start(v)
+        }
+    private val compass by lazy { Compass(this) { map.heading = it } }
 
     // From the back to the front: the map fills the screen, and the others lie over it.
     private lateinit var root: FrameLayout
@@ -334,12 +339,14 @@ class MainActivity : Activity() {
         super.onStart()
         visible = true
         registerReceiver(switched, IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION).apply { addAction(LocationManager.MODE_CHANGED_ACTION) })
+        here?.let(compass::start)
         if (seek != null && mayLocate()) listen()
         if (!locationChanged()) ticker.run()
     }
 
     override fun onStop() {
         visible = false
+        compass.stop()
         unregisterReceiver(switched)
         getSystemService(LocationManager::class.java).removeUpdates(listener) // onStart goes on with it
         main.removeCallbacks(ticker)
@@ -581,7 +588,7 @@ class MainActivity : Activity() {
         val hint = getString(R.string.choose)
         box.show(when (screen.head) {
             Head.SEARCH -> box.home(getString(R.string.search_hint), { openSearch(null) }, { if (ready) go(settingsScreen()) })
-            Head.TITLE -> box.title(screen.title, ::back)
+            Head.TITLE -> box.title(screen.title, if (screen.key == TRIP) ({ openSearch(End.TO) }) else null, ::back)
             Head.ENDS -> box.ends(listOf(
                 TopBox.End(R.drawable.ring, if (from?.mine == true) MapView.BLUE else ui.accent, from?.name, hint, getString(R.string.from)) { openSearch(End.FROM) },
                 TopBox.End(R.drawable.place, ui.accent, to?.name, hint, getString(R.string.to)) { openSearch(End.TO) },
@@ -793,7 +800,10 @@ class MainActivity : Activity() {
                 row.trip !in plans -> lines.addView(ui.placeholder(22, 110))
                 j == null -> say(R.string.trip_none)
                 j.rides.isEmpty() -> say(R.string.walk_only)
-                else -> j.rides.map { net.line(it.pattern) }.let { all -> ui.colors(all).forEachIndexed { i, c -> lines.addView(ui.chip(all[i], c)) } }
+                else -> j.rides.map { net.line(it.pattern) }.let { all -> ui.colors(all).forEachIndexed { i, c ->
+                    if (i > 0) lines.addView(ui.then())
+                    lines.addView(ui.chip(all[i], c))
+                } }
             }
         }
 
@@ -1117,7 +1127,7 @@ class MainActivity : Activity() {
             TimePickerDialog(this, { _, h, min ->
                 leaveAt = LocalDateTime.of(y, m + 1, d, h, min)
                 plan()
-            }, start.hour, start.minute, true).show()
+            }, start.hour, start.minute, false).show()
         }, start.year, start.monthValue - 1, start.dayOfMonth).show()
     }
 
@@ -1436,7 +1446,7 @@ class MainActivity : Activity() {
         j.legs.forEachIndexed { i, leg ->
             val long = words.gap(leg.start, leg.end)
             if (leg is Walk && long < 1) return@forEachIndexed
-            parts += if (leg is Ride) Ui.Part(long, net.line(leg.pattern).name, colors[ridden++]) else Ui.Part(long, "$long", null)
+            parts += if (leg is Ride) Ui.Part(long, net.line(leg.pattern).name, colors[ridden++], board.asGood(j, i, journeysDay)) else Ui.Part(long, "$long", null)
             legs += i
         }
         return parts to legs
@@ -1452,7 +1462,7 @@ class MainActivity : Activity() {
             addView(ui.text("${clock(j.start)} – ${clock(j.end)}", 17f, ui.ink, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(ui.text(words.between(j.start, j.end), 17f, ui.ink, bold = true))
         })
-        addView(ui.Ribbon(partsOf(j).first, if (marked) ui.surface else ui.raised), ui.spaced(8))
+        addView(ui.Ribbon(partsOf(j).first), ui.spaced(8))
         addView(facts, ui.spaced(7))
     }
 
@@ -1487,7 +1497,7 @@ class MainActivity : Activity() {
             if (j.rides.isNotEmpty()) addView(ui.text(words.between(j.start, j.end), 22f, ui.ink, bold = true), ui.after(12))
         }, ui.inset(2))
         list.addView(ui.text(ui.join(listOf("${clock(j.start)} – ${clock(j.end)}$arrival") + factsOf(j)), 13f, ui.muted), ui.inset(2))
-        val bar = ui.Ribbon(parts, ui.raised)
+        val bar = ui.Ribbon(parts)
         list.addView(bar, ui.inset(10))
         least = bar
 
@@ -1501,12 +1511,10 @@ class MainActivity : Activity() {
             back()
             plan()
         }
-        val alertsHint = ui.text(getString(R.string.follow_hint), 13f, ui.muted)
         list.addView(ui.flow(8).apply {
             addView(later)
             addView(alerts)
-        }, ui.inset(12))
-        list.addView(alertsHint, ui.inset(6).apply { bottomMargin = ui.dp(6) })
+        }, ui.inset(12).apply { bottomMargin = ui.dp(6) })
 
         // A tap on a step shows it on the map, and a second one shows the whole trip again.
         val steps = ArrayList<Pair<Int, Ui.Step>>()
@@ -1588,7 +1596,6 @@ class MainActivity : Activity() {
             val soonEnough = wait < LIVE_AHEAD
             val reminded = outing != null && Reminder.isSet(this@MainActivity, outing)
             alerts.visibility = if (outing == null || second > j.end) View.GONE else View.VISIBLE
-            alertsHint.visibility = if (alerts.visibility == View.VISIBLE && soonEnough && !following) View.VISIBLE else View.GONE
             if (outing != null) {
                 alerts.text = when {
                     following -> getString(R.string.follow_stop)
@@ -1731,7 +1738,7 @@ class MainActivity : Activity() {
 
     /** Which way the buses of a stop go, and how far it is to walk there if that is known. */
     private fun whereIs(stop: Int, metres: Int) =
-        listOf(net.stopNote[stop], if (metres < 0) "" else getString(R.string.walk_away, minutes((metres / Router.WALK_SPEED).toInt()))).filter { it != "" }.let(ui::join)
+        listOf(words.signOf(stop), if (metres < 0) "" else getString(R.string.walk_away, minutes((metres / Router.WALK_SPEED).toInt()))).filter { it != "" }.let(ui::join)
 
     /** The signs of stops on the map. A tap opens them, except the one that is open already. */
     private fun signs(ids: List<Int>, big: Int = -1) = ids.map { s ->

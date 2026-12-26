@@ -127,7 +127,7 @@ class ToyRouterTest {
         toy.line(listOf(a, c), listOf(0, 60), 600 to ALL)
         toy.line(listOf(a, b), listOf(0, 10), 600 to ALL)
         toy.line(listOf(b, c), listOf(0, 30), 620 to ALL)
-        assertEquals(listOf(2, 1), plan(a, c, at(10, 0)).map { it.rides.size })
+        assertEquals(listOf(1, 2), plan(a, c, at(10, 0)).map { it.rides.size })
     }
 
     @Test fun anotherLineBetweenTheSameStopsDoesNotHideARealAlternative() {
@@ -250,6 +250,71 @@ class ToyRouterTest {
         toy.line(listOf(near, hub), listOf(0, 10), 620 to ALL)
         toy.line(listOf(hub, c), listOf(0, 14), 640 to ALL)
         assertEquals(1, Router(toy.build()).from(0, c, at(10, 0)).first().rides.size)
+    }
+
+    @Test fun aDirectRideComesFirstUnlessAChangeSavesALot() {
+        val (a, hub, c) = listOf(0, 4000, 9000).map(toy::stop)
+        toy.line(listOf(a, c), listOf(0, 45), 600 to ALL)
+        toy.line(listOf(a, hub), listOf(0, 10), 600 to ALL)
+        toy.line(listOf(hub, c), listOf(0, 20), 613 to ALL)
+        assertEquals("12 minutes are not worth a change", listOf(1, 2), Router(toy.build()).from(a, c, at(10, 0)).filter { it.rides.isNotEmpty() }.map { it.rides.size })
+        val slow = Toy()
+        val (d, mid, e) = listOf(0, 4000, 9000).map(slow::stop)
+        slow.line(listOf(d, e), listOf(0, 52), 600 to ALL)
+        slow.line(listOf(d, mid), listOf(0, 10), 600 to ALL)
+        slow.line(listOf(mid, e), listOf(0, 20), 613 to ALL)
+        assertEquals("19 minutes are", 2, Router(slow.build()).plan(slow.stops[d], slow.stops[e], SATURDAY, at(10, 0)).first().rides.size)
+    }
+
+    @Test fun aLongWalkIsNotThePriceOfAChangeLess() {
+        val (far, near, hub, c) = listOf(1200, 100, 5000, 12000).map(toy::stop) // 22 minutes on foot, or 2
+        toy.line(listOf(far, c), listOf(0, 25), 625 to ALL)
+        toy.line(listOf(near, hub), listOf(0, 10), 610 to ALL)
+        toy.line(listOf(hub, c), listOf(0, 24), 626 to ALL)
+        assertEquals(2, Router(toy.build()).from(0, c, at(10, 0)).first().rides.size)
+    }
+
+    @Test fun linesThatDoAsWell() {
+        val (a, b, c) = listOf(0, 8000, 16000).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 10), 600 to ALL)
+        toy.line(listOf(a, b), listOf(0, 10), 605 to ALL) // in time for the change
+        toy.line(listOf(a, b), listOf(0, 16), 603 to ALL) // too slow for it
+        toy.line(listOf(b, c), listOf(0, 10), 616 to ALL)
+        toy.line(listOf(b, c), listOf(0, 10), 608 to ALL) // has left
+        toy.line(listOf(b, c), listOf(0, 10), 622 to ALL)
+        toy.line(listOf(b, c), listOf(0, 10), 640 to ALL) // much later
+        val net = toy.build()
+        val first = Ride(0, net.tripsFrom[0], net.stopsFrom[0], net.stopsFrom[0] + 1, at(10, 0), at(10, 10))
+        val second = Ride(3, net.tripsFrom[3], net.stopsFrom[3], net.stopsFrom[3] + 1, at(10, 16), at(10, 26))
+        val board = Board(net)
+        val j = Journey(listOf(first, second))
+        assertEquals(listOf("L1"), board.asGood(j, 0, SATURDAY))
+        assertEquals(listOf("L5"), board.asGood(j, 1, SATURDAY))
+        assertEquals("nothing comes after it", listOf("L1", "L2"), board.asGood(Journey(listOf(first)), 0, SATURDAY))
+    }
+
+    /** What Android says when a phone is turned by [yaw] to the east and then lifted by [lift] degrees. */
+    private fun turned(yaw: Double, lift: Double): FloatArray {
+        val (s, c) = Math.toRadians(yaw).let { kotlin.math.sin(it) to kotlin.math.cos(it) }
+        val (u, l) = Math.toRadians(lift).let { kotlin.math.sin(it) to kotlin.math.cos(it) }
+        // The columns are where the right, the upper edge and the screen of the phone point, as east, north and up.
+        return doubleArrayOf(c, s * l, -s * u, -s, c * l, -c * u, 0.0, u, l).map { it.toFloat() }.toFloatArray()
+    }
+
+    @Test fun thePhonePointsWhereItsOwnerLooks() {
+        for (yaw in listOf(0.0, 75.0, 180.0, 290.0)) for (lift in listOf(0.0, 40.0, 90.0, 110.0)) {
+            val h = headingOf(turned(yaw, lift))!!
+            assertEquals("$yaw lifted $lift", 0.0, (h - yaw + 540) % 360 - 180, 0.01)
+        }
+    }
+
+    @Test fun aNeedleIsCalmAndTakesTheShortWay() {
+        val needle = Needle()
+        assertEquals(355.0, needle.turn(355.0)!!, 1e-6)
+        assertEquals("it only trembles", null, needle.turn(357.0))
+        val way = (1..40).mapNotNull { needle.turn(20.0) }
+        assertTrue("through north", way.all { it > 354 || it < 21 })
+        assertEquals(20.0, way.last(), 2.5)
     }
 
     @Test fun whatToTakeAfterMissingARide() {

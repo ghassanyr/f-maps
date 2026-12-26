@@ -18,7 +18,7 @@ What is still to do is in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 | Motion | Everything that changes can be followed: contents slide, the map flies, the panel is a spring that keeps the speed of the finger. The map moves by itself only as an answer to a tap, never because of news. All of it is off when Android's "Remove animations" is on |
 | Place search | A list of about 146,000 places ships in the app. A button searches online with Photon; text is sent only when it is tapped |
 | Walking | Along the streets of OpenStreetMap, which ship in the app. No way on foot means no walk. Hills and stairs do not count |
-| Order of routes | People want to walk little. A minute on foot counts as two, and each change as five more. Walking all the way for more than 20 minutes always comes last |
+| Order of routes | People want to walk little. A minute on foot counts as two, from the eleventh on as three, and each change as 15 more. Walking all the way for more than 20 minutes always comes last |
 | Following a trip | By GPS, only after a tap on "Start trip alerts" and only until arrival. On a ride the place counts, not the clock; without a position, as in the metro, the timetable does |
 | Language | English interface; stop and line names stay in Turkish |
 | Old timetables | Use the freshest source that works. If it fails, use the older data and mark times as approximate. When a timetable has ended, say so once and not on every route |
@@ -132,6 +132,16 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - The offline map loads on the first screen. Before, "Download" led to Settings, which was confusing on the first start.
 - **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 26 December 2026.
 
+### 12. Fewer changes, and what the first days showed
+
+- Fewer changes come first: each one counts as 15 minutes and no longer as five. Long walks count more, so that they do not take the place of a change. Measured on 1,354 random trips: the route with the fewest changes is first in 69% of them instead of 51%, walking stays at 11.7 minutes, and arrival is 2.5 minutes later on average.
+- On a route card only rides are blocks, with an arrow from each part to the next. This replaces the bar whose parts were all blocks. Lines of which any one can be taken stand together, such as "11H / 15H": those that can be caught there and are in time for what follows.
+- The map shows which way the phone points, as a light from the blue dot. It works flat in the hand and held upright.
+- A tap on "To ..." above an open route searches for another destination.
+- The clock for leaving later has 12 hours with AM and PM. All other times stay as they were, with 24 hours.
+- Bus stops say "To Üsküdar" and not only "Üsküdar". Stops whose sign only says "Son Durak" (last stop) stay as they are.
+- **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 26 December 2026.
+
 ## Risks
 
 - The bus timetable ends on 31 December 2026. After that the app keeps using it and says so, until IBB publishes a new one and the builder is run again.
@@ -140,7 +150,7 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - IBB can change or limit its live service. Timetables and routes still work without it.
 - The offline map covers 40.90 to 41.27 north and 28.66 to 29.27 east. About a quarter of the stops, such as Silivri, Şile and Gebze, lie outside it and use the online map.
 - Photon and BBBike are free services without a guarantee. The app works without both.
-- OpenStreetMap's tile servers are for light use: the app identifies itself, caches tiles and shows the required credit.
+- OpenStreetMap's tile servers are for light use: the app identifies itself and caches tiles. Its credit is in Settings under "Sources", not on the map. Before the app is given to others, it must be on the map again, because OpenStreetMap asks for that.
 
 ## Not included
 

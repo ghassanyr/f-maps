@@ -58,7 +58,10 @@ class Router(private val net: Network, private val streets: Streets? = null) {
         const val WALK_LAST = 1200
 
         /** A change is worth this many seconds to people, on top of the time that it takes: it is a bother, and it can go wrong. */
-        const val CHANGE_COSTS = 300
+        const val CHANGE_COSTS = 900
+
+        /** Walking beyond this many seconds counts three times and not twice. Otherwise a long walk would be the price of a change less. */
+        const val WALK_ENOUGH = 600
 
         /** Stops this near are always worth a search of their own, and those hardly further than the nearest one. */
         private const val CLOSE_METRES = 400
@@ -467,8 +470,8 @@ class Router(private val net: Network, private val streets: Streets? = null) {
         return if (below) listOf(net.stopPoint[a], net.stopPoint[b]) else Feet(net.stopPoint[a], ACCESS_METRES).path(net.stopPoint[b])
     }
 
-    /** What a journey asks of people: a late arrival, walking, which counts twice, and changes. */
-    private fun burden(j: Journey) = j.end + j.walkTime + CHANGE_COSTS * maxOf(0, j.rides.size - 1)
+    /** What a journey asks of people: a late arrival, walking, which counts twice and more, and changes. */
+    private fun burden(j: Journey) = j.end + j.walkTime + maxOf(0, j.walkTime - WALK_ENOUGH) + CHANGE_COSTS * maxOf(0, j.rides.size - 1)
 
     /** No worse in any way that matters, and clearly better in one. */
     private fun beats(a: Journey, b: Journey): Boolean {

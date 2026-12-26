@@ -185,9 +185,21 @@ class TopBox(context: Context, private val ui: Ui) : FrameLayout(context) {
         }
     }
 
-    fun title(title: String, onBack: () -> Unit): View = line().apply {
+    /** Says where one is. With [onSearch], a tap on it opens the search. */
+    fun title(title: String, onSearch: (() -> Unit)?, onBack: () -> Unit): View = line().apply {
         addView(back(onBack))
-        addView(ui.text(title, 16f, ui.ink, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, rest().apply { rightMargin = ui.dp(16) })
+        addView(ui.row().apply {
+            minimumHeight = ui.dp(52)
+            setPadding(0, 0, ui.dp(14), 0)
+            addView(ui.text(title, 16f, ui.ink, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, rest())
+            if (onSearch == null) return@apply
+            addView(ImageView(context).apply { setImageDrawable(ui.icon(R.drawable.search, ui.muted)) }, ui.after(10))
+            isClickable = true
+            isFocusable = true
+            contentDescription = title
+            setOnClickListener { onSearch() }
+            accessibilityDelegate = As(EditText::class.java.name)
+        }, rest())
     }
 
     /** One end of a route: its sign, its name or null, and what a screen reader says before the name. */
