@@ -65,6 +65,18 @@ class Search(private val net: Network) {
     }
 
     companion object {
+        private val TURKISH = java.util.Locale.forLanguageTag("tr")
+
+        /**
+         * What a vehicle has on its front, short enough for one line. Loops come with both ends in capitals:
+         * "KİRAZLITEPE - ÜSKÜDAR CAMİİ ÖNÜ (Ring)" becomes "Kirazlıtepe, loop".
+         */
+        fun front(headsign: String): String {
+            if (!headsign.endsWith("(Ring)")) return headsign
+            val far = headsign.removeSuffix("(Ring)").split(" - ")[0].trim()
+            return far.split(" ").joinToString(" ") { it.lowercase(TURKISH).replaceFirstChar { c -> c.titlecase(TURKISH) } } + ", loop"
+        }
+
         private const val FROM = "ığüşöçâîû"
         private const val TO = "igusocaiu"
 

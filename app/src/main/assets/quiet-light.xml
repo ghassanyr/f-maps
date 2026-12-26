@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    The light colours of the offline map: a quiet background for routes and stops, with streets, water, green
+    areas and names, and without shops and signs. quiet-dark.xml has the same rules in other colours.
+-->
+<rendertheme xmlns="http://mapsforge.org/renderTheme" version="5" map-background="#EDF0EE" map-background-outside="#EDF0EE">
+
+    <!-- areas -->
+    <rule e="way" k="landuse" v="commercial|industrial|brownfield|railway|garages|construction|military|quarry|landfill" zoom-min="13">
+        <area fill="#E5E8E8" />
+    </rule>
+    <rule e="way" k="amenity" v="school|college|university|hospital" zoom-min="14">
+        <area fill="#E5E8E8" />
+    </rule>
+    <rule e="way" k="leisure|tourism|landuse|natural" v="park|zoo|garden|picnic_site|camp_site|recreation_ground|village_green|common|grass|golf_course|allotments|meadow|grassland|heath|scrub|forest|wood" zoom-min="10">
+        <area fill="#D5E4D0" />
+    </rule>
+    <rule e="way" k="landuse|amenity" v="cemetery|grave_yard" zoom-min="13">
+        <area fill="#D5E4D0" />
+    </rule>
+    <rule e="way" k="leisure" v="pitch|track|playground|stadium|sports_centre" zoom-min="15">
+        <area fill="#D5E4D0" />
+    </rule>
+    <rule e="way" k="natural" v="beach|sand" zoom-min="13">
+        <area fill="#E5E8E8" />
+    </rule>
+
+    <!-- water -->
+    <rule e="way" k="waterway" v="stream|canal|river" zoom-min="12">
+        <line stroke="#B9D6E4" stroke-width="0.9" />
+    </rule>
+    <rule e="way" k="waterway" v="riverbank|dock">
+        <area fill="#B9D6E4" />
+    </rule>
+    <rule e="way" k="natural|landuse" v="water|reservoir|basin">
+        <area fill="#B9D6E4" />
+    </rule>
+    <rule e="way" k="man_made" v="pier|breakwater|groyne" zoom-min="13">
+        <rule e="way" closed="yes" k="*" v="*">
+            <area fill="#EDF0EE" />
+        </rule>
+        <rule e="way" closed="no" k="*" v="*">
+            <line stroke="#EDF0EE" stroke-width="0.8" stroke-linecap="butt" />
+        </rule>
+    </rule>
+
+    <!-- buildings -->
+    <rule e="way" k="building" v="*" zoom-min="16">
+        <area fill="#E3E7E6" />
+    </rule>
+
+    <!-- under the ground -->
+    <rule e="way" k="tunnel" v="true|yes">
+        <rule e="way" k="highway" v="motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link" zoom-min="12">
+            <line stroke="#DDE2E1" stroke-width="1.1" stroke-dasharray="10,6" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="railway" v="rail|subway|light_rail|tram|funicular" zoom-min="13">
+            <line stroke="#C3CBCE" stroke-width="0.25" stroke-dasharray="6,8" stroke-linecap="butt" />
+        </rule>
+    </rule>
+
+    <!-- streets, from small to big -->
+    <rule e="way" k="tunnel" v="~|no|false">
+        <rule e="way" k="area" v="yes|true" zoom-min="15">
+            <rule e="way" k="highway" v="pedestrian|footway|service">
+                <area fill="#FFFFFF" />
+            </rule>
+        </rule>
+        <rule e="way" k="highway" v="footway|path|steps|cycleway|track|bridleway" zoom-min="16">
+            <line stroke="#C9D1D1" stroke-width="0.35" stroke-dasharray="5,4" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="highway" v="service|construction" zoom-min="15">
+            <line stroke="#FFFFFF" stroke-width="0.7" />
+        </rule>
+        <rule e="way" k="highway" v="unclassified|residential|living_street|road|pedestrian" zoom-min="13">
+            <line stroke="#FFFFFF" stroke-width="1.05" />
+        </rule>
+        <rule e="way" k="railway" v="rail|light_rail|tram|subway|funicular" zoom-min="12">
+            <line stroke="#C3CBCE" stroke-width="0.35" />
+        </rule>
+        <rule e="way" k="highway" v="tertiary|tertiary_link|secondary_link" zoom-min="11">
+            <line stroke="#FFFFFF" stroke-width="1.45" />
+        </rule>
+        <rule e="way" k="highway" v="secondary|primary_link" zoom-min="10">
+            <line stroke="#FFFFFF" stroke-width="1.75" />
+        </rule>
+        <rule e="way" k="highway" v="primary">
+            <line stroke="#FFFFFF" stroke-width="1.9" />
+        </rule>
+        <rule e="way" k="highway" v="trunk_link|motorway_link" zoom-min="12">
+            <line stroke="#F4DDA6" stroke-width="1.2" />
+        </rule>
+        <rule e="way" k="highway" v="trunk">
+            <line stroke="#F4DDA6" stroke-width="2.0" />
+        </rule>
+        <rule e="way" k="highway" v="motorway">
+            <line stroke="#F4DDA6" stroke-width="2.2" />
+        </rule>
+    </rule>
+
+    <!-- names of streets -->
+    <rule e="way" k="highway" v="secondary|primary|trunk" zoom-min="15">
+        <pathText fill="#5B6B75" font-size="11.5" k="name" priority="-6" stroke="#EDF0EE" stroke-width="2.5" />
+    </rule>
+    <rule e="way" k="highway" v="tertiary|unclassified|residential|living_street|pedestrian|road" zoom-min="16">
+        <pathText fill="#5B6B75" font-size="10.5" k="name" priority="-7" stroke="#EDF0EE" stroke-width="2.5" />
+    </rule>
+
+    <!-- names of places -->
+    <rule e="way" k="natural|landuse" v="water|reservoir" zoom-min="14">
+        <caption fill="#4F86A0" font-size="12" font-style="italic" k="name" priority="-3" stroke="#EDF0EE" stroke-width="2.5" />
+    </rule>
+    <rule e="way" k="leisure|landuse|natural" v="park|garden|cemetery|forest|wood" zoom-min="15">
+        <caption fill="#5C8053" font-size="11.5" k="name" priority="-4" stroke="#EDF0EE" stroke-width="2.5" />
+    </rule>
+    <rule e="any" k="amenity" v="hospital|university" zoom-min="15">
+        <caption fill="#5B6B75" font-size="11.5" k="name" priority="-4" stroke="#EDF0EE" stroke-width="2.5" />
+    </rule>
+    <rule e="node" k="place" v="neighbourhood|quarter" zoom-min="15">
+        <caption fill="#5B6B75" font-size="12.5" font-style="bold" k="name" priority="2" stroke="#EDF0EE" stroke-width="3" />
+    </rule>
+    <rule e="node" k="place" v="suburb|village|hamlet" zoom-min="12">
+        <caption fill="#5B6B75" font-size="13" font-style="bold" k="name" priority="10" stroke="#EDF0EE" stroke-width="3" />
+    </rule>
+    <rule e="node" k="place" v="town" zoom-min="10">
+        <caption fill="#42525C" font-size="15" font-style="bold" k="name" priority="20" stroke="#EDF0EE" stroke-width="3" />
+    </rule>
+    <rule e="node" k="place" v="city" zoom-max="13">
+        <caption fill="#42525C" font-size="17" font-style="bold" k="name" priority="30" stroke="#EDF0EE" stroke-width="3" />
+    </rule>
+</rendertheme>

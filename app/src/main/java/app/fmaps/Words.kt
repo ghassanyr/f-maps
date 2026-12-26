@@ -22,6 +22,10 @@ class Words(private val context: Context, private val net: Network) {
         return if (m == 0) string(R.string.under_a_minute) else if (m < 60) string(R.string.minutes, m) else string(R.string.hours, m / 60, m % 60)
     }
 
+    /** Minutes between two times as they are shown, so that they fit the clock times beside them. */
+    fun gap(start: Int, end: Int) = end / 60 - start / 60
+    fun between(start: Int, end: Int) = minutes(gap(start, end) * 60)
+
     fun distance(metres: Int) = if (metres < 1000) string(R.string.metres, (metres + 5) / 10 * 10) else string(R.string.km, metres / 1000.0)
 
     /** Rounded down, so that nobody leaves too late. */

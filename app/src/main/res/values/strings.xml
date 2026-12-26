@@ -9,10 +9,19 @@
     <string name="map_bus_somewhere">%1$s, %2$s</string>
     <string name="map_more">and %1$d more</string>
     <string name="ok">OK</string>
-    <string name="tab">Tab</string>
-    <string name="tab_route">Route</string>
-    <string name="tab_lines">Lines</string>
-    <string name="tab_settings">Settings</string>
+    <string name="back">Back</string>
+    <string name="clear">Clear</string>
+    <string name="settings">Settings</string>
+    <string name="show_me">Show where I am</string>
+    <string name="panel">Panel</string>
+    <string name="panel_low">Low, the map is large</string>
+    <string name="panel_half">Half of the screen</string>
+    <string name="panel_full">Whole list</string>
+    <string name="search_hint">Where to, or which line?</string>
+    <string name="search_about">Type a place to get routes, a line such as 500T, M2 or Marmaray to see its stops and live buses, or a stop to see what is coming.</string>
+    <string name="places_before">Places you went to</string>
+    <string name="place_hint">Type a stop, street, hospital, shop or other place. You can add the district, such as “Atatürk Caddesi Kadıköy”. Or go back and press and hold on the map.</string>
+    <string name="nothing_found">Nothing on this phone has that name.</string>
     <string name="loading">Loading timetable…</string>
     <string name="load_failed">The timetable could not be read (%1$s). Rebuild it and install the app again.</string>
 
@@ -23,33 +32,39 @@
     <string name="leave_now">Leave now</string>
     <string name="leave_at">Leave %1$s</string>
     <string name="now">Now</string>
-    <string name="route_hint">Choose a destination. You can also press and hold on the map.</string>
-    <string name="route_hint_both">Choose a start and a destination. You can also press and hold on the map.</string>
+    <string name="route_hint">Choose a start and a destination in the box above. You can also press and hold on the map.</string>
     <string name="your_trips">Your trips</string>
-    <string name="trip_to">To %1$s</string>
+    <string name="no_trips">Trips that you look up appear here. Search for a place, or press and hold on the map.</string>
+    <string name="edit">Edit</string>
+    <string name="done">Done</string>
+    <string name="remove_trip">Remove %1$s</string>
+    <string name="in_time">in %1$s</string>
+    <string name="arrive">arrive %1$s</string>
+    <string name="on_foot">on foot</string>
     <string name="trip_between">%1$s to %2$s</string>
-    <string name="trip_saved">★ %1$s</string>
-    <string name="trip_times">%1$s · arrive %2$s</string>
+    <string name="trip_no_location">Needs your location</string>
     <string name="trip_waiting">Waiting for your location…</string>
     <string name="trip_none">No route right now</string>
     <string name="clear_recent">Clear recent trips</string>
-    <string name="save_trip">Save this trip</string>
-    <string name="saved_trip">Saved trip. Rename or remove it</string>
+    <string name="save_trip">Save</string>
+    <string name="saved_trip">Saved</string>
+    <string name="save_trip_long">Save this trip</string>
+    <string name="saved_trip_long">Saved trip. Rename or remove it</string>
     <string name="save_title">Name this trip</string>
     <string name="save">Save</string>
     <string name="remove">Remove</string>
     <string name="near_you">Near you</string>
     <string name="show_near">Show stops near me</string>
-    <string name="near_searching">Looking for stops near you…</string>
     <string name="near_none">No stop within a 10 minute walk has a departure in the next hour.</string>
     <string name="walk_away">%1$s walk</string>
-    <string name="live_minutes">%1$s live</string>
-    <string name="now_live">now, live</string>
+    <string name="live_time">live, %1$s</string>
+    <string name="now_short">now</string>
     <string name="then_times">then %1$s</string>
     <string name="more_lines">Show all %1$d lines</string>
+    <string name="stop_note">Orange times with a signal are live: they count from where the bus is now. The others come from the timetable.</string>
     <string name="stop_none">Nothing leaves here in the next hour.</string>
-    <string name="stop_note">“Live” counts from where the bus is now. Clock times come from the timetable.</string>
-    <string name="searching">Finding routes…</string>
+    <string name="routes">Routes</string>
+    <string name="on_the_map">On the map</string>
     <string name="no_route">No route found. Try another time, or a place closer to a stop.</string>
     <string name="expired">The bus timetable ended on %1$s, %2$s. Changes since then are missing.</string>
     <string name="expires">The bus timetable ends on %1$s. Buses may run differently after that.</string>
@@ -61,14 +76,11 @@
         <item quantity="one">%1$d month ago</item>
         <item quantity="other">%1$d months ago</item>
     </plurals>
-    <string name="on_the_map">On the map</string>
 
     <string name="search_from">Start from where?</string>
     <string name="search_to">Go where?</string>
     <string name="my_location">My location</string>
     <string name="my_location_hint">Use this phone’s position</string>
-    <string name="map_hint">Type a stop, street, hospital, shop or other place. You can add the district, such as “Atatürk Caddesi Kadıköy”. Or go back and press and hold on the map.</string>
-    <string name="no_stop">Nothing on this phone has that name.</string>
     <string name="search_online">Search online</string>
     <string name="search_online_hint">Sends what you typed to photon.komoot.io, a free OpenStreetMap search.</string>
     <string name="searching_online">Searching online…</string>
@@ -89,7 +101,7 @@
         <item quantity="one">%1$d change</item>
         <item quantity="other">%1$d changes</item>
     </plurals>
-    <string name="walking">walk %1$s (%2$s)</string>
+    <string name="walking">walk\u00A0%1$s</string>
     <string name="approximate">%1$s times are approximate</string>
     <string name="metres">%1$d m</string>
     <string name="km">%1$.1f km</string>
@@ -103,8 +115,10 @@
     <string name="change_same_name">Change: go to the other stop, marked “%1$s”</string>
     <string name="change_here">Change at %1$s</string>
     <string name="towards">towards %1$s</string>
-    <string name="get_on">%1$s  Get on at %2$s</string>
-    <string name="get_off">%1$s  Get off at %2$s</string>
+    <string name="get_off_at">Get off at %1$s</string>
+    <string name="other_way">Other way</string>
+    <string name="to_me">To my location</string>
+    <string name="to_place">To %1$s</string>
     <plurals name="stops">
         <item quantity="one">%1$d stop</item>
         <item quantity="other">%1$d stops</item>
@@ -164,9 +178,6 @@
     <string name="minutes_ago">%1$d min ago</string>
     <string name="bus_info">%1$s towards %2$s · %3$s</string>
 
-    <string name="search_line">Line or stop</string>
-    <string name="lines_hint">Search for a line such as 500T, M2 or Marmaray to see its stops, times and live buses, or for a stop to see what is coming.</string>
-    <string name="no_line">No line or stop matches.</string>
     <string name="no_buses">No buses are reporting their position in this direction.</string>
     <plurals name="buses">
         <item quantity="one">%1$d bus live · updated %2$s</item>
@@ -181,7 +192,9 @@
         <item quantity="other">%1$d buses near here %2$s</item>
     </plurals>
 
-    <string name="timetables">Timetables</string>
+    <string name="timetables">Timetable</string>
+    <string name="timetable_of">%1$s timetable</string>
+    <string name="line_title">%1$s · %2$s</string>
     <string name="from_stop">From stop</string>
     <string name="every_day">Every day</string>
     <string name="weekdays">Weekdays</string>

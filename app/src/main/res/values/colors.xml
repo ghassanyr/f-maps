@@ -1,17 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="surface">#F4F6F7</color>
-    <color name="raised">#FFFFFF</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="raised">#EEF2F4</color>
+    <color name="line">#E1E7EA</color>
     <color name="ink">#14212B</color>
-    <color name="muted">#586874</color>
+    <color name="muted">#566670</color>
     <color name="accent">#0A6480</color>
     <color name="on_accent">#FFFFFF</color>
     <color name="notice">#FFF0CC</color>
     <color name="live">#B4420F</color>
     <color name="on_live">#FFFFFF</color>
     <color name="pin">#0A6480</color>
-    <color name="walk_line">#4A5560</color>
-    <color name="walk_line_dark">#C9D4DB</color>
+    <color name="walk_line">#3F4D58</color>
+    <color name="walk_line_dark">#D3DDE3</color>
     <color name="on_mode">#FFFFFF</color>
     <color name="bus">#A8322A</color>
     <color name="metro">#1F5FA8</color>

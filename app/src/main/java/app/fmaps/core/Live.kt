@@ -4,9 +4,10 @@ import java.time.Duration
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+/** [door] is the number painted beside the door of a bus, which tells it from the others of its line. */
 class Bus(
     val point: Point, val route: String, val towards: String,
-    val nearStop: String, val seen: LocalDateTime,
+    val nearStop: String, val seen: LocalDateTime, val door: String = "",
 ) {
     /** Seconds since the bus reported this position. */
     fun age(now: LocalDateTime) = Duration.between(seen, now).seconds.coerceAtLeast(0).toInt()
@@ -81,7 +82,7 @@ object Live {
             if (lat !in 40.5..41.8 || lon !in 27.8..30.2) return@mapNotNull null
             Bus(
                 Point(lat, lon), f["guzergahkodu"].orEmpty(), f["yon"].orEmpty(),
-                f["yakinDurakKodu"].orEmpty(), seen,
+                f["yakinDurakKodu"].orEmpty(), seen, f["kapino"].orEmpty(),
             )
         }.toList()
     }

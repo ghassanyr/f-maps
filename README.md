@@ -63,8 +63,12 @@ departure times openly. Change them there when TCDD announces new ones.
 | `app/src/main/assets/places.bin` | Streets, hospitals, shops and other places for the search box |
 | `app/src/main/assets/sea.bin` | The shape of the sea, which the offline map lacks |
 | `app/src/main/assets/streets.bin` | The streets that people can walk along |
-| `app/src/main/java/app/fmaps/core/` | Timetable reader, route search, live bus reader. No Android code |
-| `app/src/main/java/app/fmaps/` | Screens and map |
+| `app/src/main/assets/quiet-*.xml` | How the offline map looks, light and dark |
+| `app/src/main/java/app/fmaps/core/` | Timetable reader, route search, live bus reader, and the sums behind the motion (`Motion.kt`). No Android code |
+| `app/src/main/java/app/fmaps/MainActivity.kt` | The screens: what is in the panel, in the box and on the map |
+| `app/src/main/java/app/fmaps/Sheet.kt`, `TopBox.kt` | The panel, and the box at the top |
+| `app/src/main/java/app/fmaps/MapView.kt`, `Tiles.kt`, `OfflineMap.kt` | The map, its tiles, and the offline map |
+| `app/src/main/java/app/fmaps/Ui.kt`, `Play.kt` | Rows, buttons and signs; how long movements take |
 | `app/src/test/` | Tests, including real journeys on the built timetable |
 
 ## Data

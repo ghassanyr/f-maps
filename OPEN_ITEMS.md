@@ -1,6 +1,6 @@
 # Open items
 
-What is left after the review of 25 December 2026. Each item says why it matters and what to do next.
+What is left after the review of 25 December 2026 and the new design of 26 December 2026. Each item says why it matters and what to do next.
 See [PLAN.md](PLAN.md) for decisions and data sources.
 
 A tick means built and tested on the computer. The screens still need the check on a phone at the end of this file.
@@ -10,7 +10,7 @@ A tick means built and tested on the computer. The screens still need the check 
 - [ ] **Renew the bus timetable.** It ends on 31 December 2026 for all 794 bus lines. The app then says once
   that it has ended and goes on with the old times. Next: when IBB publishes a new one, build with
   `--refresh` and install again.
-- [ ] **Test on a real phone** (phase 6). The first screen, the trip alerts, and everything else that is new
+- [ ] **Test on a real phone** (phase 6). The new design, the trip alerts, and everything else that is new
   since 25 December 2026 have only been built and tested without a phone. Next: go through the list at the
   end of this file.
 
@@ -42,20 +42,21 @@ A tick means built and tested on the computer. The screens still need the check 
 
 ## Map
 
-- [x] **Show which route is drawn.** Its card has a coloured edge and says "On the map". The route that was
-  opened last stays marked and drawn.
+- [x] **Show which route is drawn.** Its card is tinted, and screen readers say that it is on the map. The route
+  that was opened last stays marked and drawn.
 - [x] **Tell two bus rides apart.** The second of two rides with the same colour has a much darker shade.
 
 ## Accessibility
 
-- [x] **Active tab** has a bar above it, and screen readers say that it is selected.
+- [x] **Panel:** screen readers can open and close it with its handle, and each screen says its name. There are no
+  tabs any more.
 - [x] **Screen readers** hear the live line at about 10, 5 and 2 minutes and when the bus is there. The map
   describes its buses in words.
 
 ## Bigger directions
 
-- [x] **Stop first:** the first screen shows stops nearby with what comes next. The Lines tab also finds
-  stops. IBB has no arrivals by stop, so at most 12 lines a minute are asked for; the rest show the timetable.
+- [x] **Stop first:** the first screen shows stops nearby with what comes next. The search box also finds
+  stops and lines. IBB has no arrivals by stop, so at most 12 lines a minute are asked for; the rest show the timetable.
 - [x] **Habit first:** saved and recent trips on the first screen, already calculated.
 - [x] **Companion:** "Start trip alerts" on an open route follows the trip by GPS and says when to leave, to
   get off and to change. For a later trip, "Remind me" does so 10 minutes before leaving.
@@ -64,18 +65,31 @@ A tick means built and tested on the computer. The screens still need the check 
 
 ## To check on the phone
 
-1. Search with "Leave now" and wait two minutes: the times move on and the list does not jump.
-2. Open a route and switch the phone between light and dark: the same route is still open.
-3. Compare the live line with the bus that really arrives, also for a bus that waits at its first stop.
-4. Look at the pin, the walking minutes and the text for a change between stops with the same name.
-5. Open the app with location allowed, and once with it refused: the first screen makes sense both times. Compare
+The new design first, because everything else is done with it:
+
+1. Tap from the first screen to routes, to a trip, and back twice. Nothing jumps, and the list is where you left it.
+2. Drag the panel slowly, then swipe it fast, also from the middle of a list that has been scrolled.
+3. Drag and flick the map. It stays under the finger, the panel makes room, and it stops soon. Double tap zooms in.
+4. Open a route across the city. No empty map for long, and no stutter. If it stutters, say on which screen.
+5. Type in the search with the keyboard open. The last result can be reached.
+6. Swipe back slowly from the edge and let go halfway: the screen returns to its place.
+7. Watch a busy line for two minutes: its buses glide and do not jump.
+8. Turn on "Remove animations", and then a large font: everything can still be read and used.
+
+Then the rest:
+
+9. Search with "Leave now" and wait two minutes: the times move on and the list does not jump.
+10. Open a route and switch the phone between light and dark: the same route is still open.
+11. Compare the live line with the bus that really arrives, also for a bus that waits at its first stop.
+12. Look at the pin, the walking minutes and the text for a change between stops with the same name.
+13. Open the app with location allowed, and once with it refused: the first screen makes sense both times. Compare
    a live minute under "Near you" with the bus that comes.
-6. Save a trip, search for two others, close the app and open it again: all three are there with new times.
-7. Look at a walk on the map: it follows streets, and nobody is sent through a closed gate or across a highway.
-8. Open a route with two buses: they have different colours, and Back shows which route is on the map.
-9. Make a whole trip with "Start trip alerts", the phone locked in a pocket, and part of it by metro. Every alert
+14. Save a trip, search for two others, close the app and open it again: all three are there with new times.
+15. Look at a walk on the map: it follows streets, and nobody is sent through a closed gate or across a highway.
+16. Open a route with two buses: they have different colours, and Back shows which route is on the map.
+17. Make a whole trip with "Start trip alerts", the phone locked in a pocket, and part of it by metro. Every alert
    can be felt and comes in time. Tap the notification: the trip opens again.
-10. Set a reminder for a later trip, lock the phone and wait for it.
-11. Turn TalkBack on: tabs say which one is selected, the live line does not talk all the time, and the map names
-    its buses.
-12. Look at the battery after an hour of trip alerts, and at how long the app takes to start.
+18. Set a reminder for a later trip, lock the phone and wait for it.
+19. Turn TalkBack on: the handle opens and closes the panel, each screen says its name, the live line
+    does not talk all the time, and the map names its buses.
+20. Look at the battery after an hour of trip alerts, and at how long the app takes to start.

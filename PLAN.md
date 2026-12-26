@@ -13,7 +13,9 @@ What is still to do is in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 | Stack | Native Kotlin with Android's own views. No UI framework, as few libraries as possible (one: Mapsforge, for the offline map) |
 | Where it runs | A script on the PC builds the timetable file, which ships inside the app. The phone calculates routes itself and calls IBB directly. No server |
 | Transport | IETT buses, metro, Marmaray, ferries. No tram, funicular, cable car, minibus or dolmuş |
-| Map | Online OpenStreetMap tiles, cached on the phone. Optional offline map of central Istanbul (26 MB download from BBBike), offered on the first start and in Settings. Light or dark, by default like the phone; the dark one is the same map, recoloured |
+| Map | Online OpenStreetMap tiles, cached on the phone. Optional offline map of central Istanbul (26 MB download from BBBike), offered on the first start and in Settings. Light or dark, by default like the phone. The offline map has a quiet style of its own for each, in which routes and stops stand out; the online map keeps its look and is recoloured when dark |
+| Screen | The map fills it. A search box lies on top, and a panel with three heights below. The app opens with three quarters map. No tabs: one box finds places, stops and lines, and Settings is a gear in it |
+| Motion | Everything that changes can be followed: contents slide, the map flies, the panel is a spring that keeps the speed of the finger. The map moves by itself only as an answer to a tap, never because of news. All of it is off when Android's "Remove animations" is on |
 | Place search | A list of about 146,000 places ships in the app. A button searches online with Photon; text is sent only when it is tapped |
 | Walking | Along the streets of OpenStreetMap, which ship in the app. No way on foot means no walk. Hills and stairs do not count |
 | Following a trip | By GPS, only after a tap on "Start trip alerts" and only until arrival. On a ride the place counts, not the clock; without a position, as in the metro, the timetable does |
@@ -108,6 +110,15 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - New permissions: notifications, a service that uses the location while a trip is followed, keeping the phone awake for that time, and exact alarms for the reminder.
 - Measured on the PC: planning all over the city takes a median of 56 ms instead of 48, and a trip of 2.5 km 17 ms instead of 8. The streets take 27 MB of memory and load in 63 ms. The app file grew from 3.5 to 5.7 MB. In 60 real trips played through on time, 10 minutes late and without GPS, all 465 rides had their alert to get off in the right place.
 - **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 25 December 2026.
+
+### 10. A map with a panel, and motion
+
+- The fixed split between map and list is gone, and so are the three tabs. Before, every tap emptied the panel and built a new one, the map jumped, and Back forgot the place in the list. Now screens stay in memory, and Back leads to the same place and height.
+- Old contents leave in 0.09 s and new ones arrive in 0.24 s. Map flights take 0.4 to 0.9 s and zoom out on the way. After a flick the map stops soon: the way to go is `HOLD` in `core/Motion.kt`, halved after a try with a prototype.
+- Each route is a bar whose parts are as long as they take. Tapping a step of a trip flies to it and dims the others.
+- Live buses glide to their new place along the line. They are told apart by the number of the vehicle, which IBB always sent and the app now reads.
+- From Android 14 on, the open screen follows the finger during the gesture for "back".
+- **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. The feel was approved with a prototype in the browser. The app itself was built and tested without a phone on 26 December 2026, where its real screens were touched and photographed by a test tool.
 
 ## Risks
 

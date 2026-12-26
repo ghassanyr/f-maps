@@ -11,12 +11,12 @@ import android.os.Handler
 import android.os.Looper
 import org.mapsforge.core.model.Tile
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
+import org.mapsforge.map.android.rendertheme.AssetsRenderTheme
 import org.mapsforge.map.layer.labels.MapDataStoreLabelStore
 import org.mapsforge.map.layer.renderer.DatabaseRenderer
 import org.mapsforge.map.layer.renderer.RendererJob
 import org.mapsforge.map.model.DisplayModel
 import org.mapsforge.map.reader.MapFile
-import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
 import org.mapsforge.map.rendertheme.rule.RenderThemeFuture
 import java.io.File
 import java.io.FilterInputStream
@@ -138,10 +138,13 @@ class OfflineMap private constructor(private val context: Context) {
 
     // ------------------------------------------------------------ drawing
 
-    private class Source(val map: MapFile, val renderer: DatabaseRenderer, val theme: RenderThemeFuture, val display: DisplayModel)
+    /** [plain] draws without names. */
+    private class Source(val map: MapFile, val renderer: DatabaseRenderer, val plain: DatabaseRenderer, val theme: RenderThemeFuture, val display: DisplayModel, val dark: Boolean)
 
-    private fun open(): Source? {
-        source?.let { return it }
+    /** Opens the map to be drawn in light or [dark] colours. If nobody cares which, it stays as it is. */
+    private fun open(dark: Boolean? = null): Source? {
+        source?.let { if (dark == null || it.dark == dark) return it }
+        close()
         if (!file.exists()) return null
         return runCatching {
             AndroidGraphicFactory.createInstance(context)
@@ -150,9 +153,9 @@ class OfflineMap private constructor(private val context: Context) {
             val display = DisplayModel().apply { setFixedTileSize((256 * density / 16).toInt() * 16) }
             val factory = AndroidGraphicFactory.INSTANCE
             val map = MapFile(file)
-            val theme = RenderThemeFuture(factory, MapsforgeThemes.DEFAULT, display).apply { run() }
+            val theme = RenderThemeFuture(factory, AssetsRenderTheme(context.assets, "", if (dark == true) "quiet-dark.xml" else "quiet-light.xml"), display).apply { run() }
             val labels = MapDataStoreLabelStore(map, theme, 1f, display, factory)
-            Source(map, DatabaseRenderer(map, factory, null, labels, true, false, null), theme, display)
+            Source(map, DatabaseRenderer(map, factory, null, labels, true, false, null), DatabaseRenderer(map, factory, null, null, false, false, null), theme, display, dark == true)
         }.getOrNull().also { source = it }
     }
 
@@ -180,21 +183,22 @@ class OfflineMap private constructor(private val context: Context) {
         }
     }
 
-    /** Draws one tile. Where the map ends, [around] shows instead: the online tile, if there is one. */
-    fun tile(z: Int, x: Int, y: Int, around: Bitmap?): Bitmap? = synchronized(lock) {
-        val s = open() ?: return null
+    /** Draws one tile. Where the map ends, [around] shows instead: the online tile, if there is one. A [plain] one has no names. */
+    fun tile(z: Int, x: Int, y: Int, around: Bitmap?, dark: Boolean, plain: Boolean): Bitmap? = synchronized(lock) {
+        val s = open(dark) ?: return null
         val tile = Tile(x, y, z.toByte(), s.display.tileSize)
-        val drawn = s.renderer.executeJob(RendererJob(tile, s.map, s.theme, s.display, 1f, true, false))
+        val drawn = (if (plain) s.plain else s.renderer).executeJob(RendererJob(tile, s.map, s.theme, s.display, 1f, true, false))
         working = drawn != null
         if (drawn == null) return null
         val size = s.display.tileSize
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
         val area = s.map.boundingBox().getPositionRelativeToTile(tile)
         Canvas(out).apply {
-            drawColor(NOTHING)
+            drawColor(if (dark) NOTHING_DARK else NOTHING)
             if (around != null) drawBitmap(around, null, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
             clipRect(area.left.toFloat(), area.top.toFloat(), area.right.toFloat(), area.bottom.toFloat())
-            drawColor(LAND)
+            drawColor(if (dark) LAND_DARK else LAND)
+            seaPaint.color = if (dark) SEA_DARK else SEA
             drawPath(sea.over(z, x, y, size), seaPaint)
             drawBitmap(AndroidGraphicFactory.getBitmap(drawn), 0f, 0f, null)
         }
@@ -203,7 +207,7 @@ class OfflineMap private constructor(private val context: Context) {
     }
 
     private val sea by lazy { Sea(context.assets.open("sea.bin").use { it.readBytes() }) }
-    private val seaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SEA }
+    private val seaPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** The outlines written by tools/sea.py: the map itself has coastlines, but no water between them. */
     private class Sea(data: ByteArray) {
@@ -247,9 +251,14 @@ class OfflineMap private constructor(private val context: Context) {
     companion object {
         /** Further out, the covered area is only a small part of the screen. */
         private const val MIN_ZOOM = 10
-        private val NOTHING = Color.rgb(0xE6, 0xE4, 0xDF)
-        private val LAND = Color.rgb(0xF8, 0xF8, 0xF8)
-        private val SEA = Color.rgb(0xB3, 0xDD, 0xFF) // the colour of lakes in the map's own style
+
+        // The same colours as in assets/quiet-light.xml and quiet-dark.xml.
+        private val NOTHING = Color.rgb(0xE0, 0xE4, 0xE3)
+        private val NOTHING_DARK = Color.rgb(0x12, 0x1A, 0x20)
+        val LAND = Color.rgb(0xED, 0xF0, 0xEE)
+        val LAND_DARK = Color.rgb(0x18, 0x22, 0x2A)
+        private val SEA = Color.rgb(0xB9, 0xD6, 0xE4)
+        private val SEA_DARK = Color.rgb(0x0C, 0x28, 0x38)
         const val DOWNLOAD_MB = 26
         const val USER_AGENT = "f-maps/1.0 (personal Android app)"
         private const val ADDRESS = "https://download.bbbike.org/osm/bbbike/Istanbul/Istanbul.osm.mapsforge-osm.zip"

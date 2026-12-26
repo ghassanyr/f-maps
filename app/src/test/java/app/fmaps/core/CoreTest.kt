@@ -432,6 +432,7 @@ class LiveTest {
         val bus = Live.parse(reply).single()
         assertEquals("ŞİFA SONDURAK", bus.towards)
         assertEquals("113334", bus.nearStop)
+        assertEquals("C-373", bus.door)
         assertEquals(54, bus.seen.second)
     }
 
@@ -1002,5 +1003,133 @@ class RealNetworkTest {
         assertEquals("M11", net.lines[search.lines("m11").first()].name)
         assertEquals("kadikoy", Search.plain(search.places("kadikoy").first().name))
         assertTrue(search.places("uskudar").isNotEmpty())
+    }
+
+    /** One box finds everything: a line by its number, a stop and a street by their names. */
+    @Test fun oneBoxFindsLinesStopsAndStreets() {
+        assertEquals("500T", net.lines[search.lines("500t").first()].name)
+        assertTrue(search.places("500t").isEmpty())
+        assertTrue(search.places("zincirlikuyu").isNotEmpty())
+        val places = Places(File("src/main/assets/places.bin").readBytes())
+        assertTrue(places.find("bağdat caddesi").any { it.kind == "Street" })
+        assertTrue(places.find("500t").isEmpty())
+    }
+
+    @Test fun frontsOfLoopsAreShort() {
+        assertEquals("Kirazlıtepe, loop", Search.front("KİRAZLITEPE - ÜSKÜDAR CAMİİ ÖNÜ (Ring)"))
+        assertEquals("Üsküdar Camii Önü", Search.front("Üsküdar Camii Önü"))
+        val loops = net.patternHeadsign.filter { it.endsWith("(Ring)") }.map(Search::front)
+        assertTrue(loops.isNotEmpty() && loops.all { it.length > ", loop".length })
+    }
+
+    /** What matters of a real route is neither under the box, nor under the panel, nor under the button. */
+    @Test fun aRouteFitsIntoTheFreePartOfTheMap() {
+        for ((from, to) in listOf("Kadıköy" to "Taksim", "Üsküdar" to "Zincirlikuyu", "Pendik" to "Bakırköy")) for (j in plan(from, to, 9 * 3600)) {
+            val points = j.rides.flatMap { net.path(it.board, it.alight) }
+            for (room in listOf(Room(720, 280, 860), Room(720, 200, 1200), Room(1080, 420, 1300))) {
+                val tile = if (room.width == 720) 512.0 else 768.0
+                val side = room.width / 360.0 * 42
+                val corner = room.width / 360.0 * 76
+                val c = cameraFor(points, room, tile, side, corner, 8.0, 16.8)
+                val scale = worldPixels(tile, c.zoom)
+                for (p in points) {
+                    val x = (worldX(p) - c.x) * scale + room.width / 2.0
+                    val y = (worldY(p) - c.y) * scale + room.middle
+                    assertTrue("$from - $to: $x, $y", x in side - 1..room.width - side + 1 && y in room.top + 1.0..room.bottom - 1.0)
+                    assertFalse("$from - $to: under the button", x > room.width - corner && y > room.bottom - corner)
+                }
+            }
+        }
+    }
+}
+
+/** How the panel, the map and the buses on it move. */
+class MotionTest {
+    private fun run(spring: Spring, frame: Double): Pair<Double, Double> {
+        var time = 0.0
+        var top = spring.at
+        while (!spring.resting && time < 3) {
+            spring.step(frame)
+            time += frame
+            top = maxOf(top, spring.at)
+        }
+        return time to top
+    }
+
+    @Test fun theSpringArrivesSoonAndHardlySwings() {
+        for (frame in listOf(1 / 120.0, 1 / 60.0, 1 / 20.0)) {
+            val spring = Spring(400.0).apply { target = 1400.0 }
+            val (time, top) = run(spring, frame)
+            assertEquals(1400.0, spring.at, 0.0)
+            assertTrue("$time s", time < 0.7)
+            assertTrue("up to $top", top < 1410)
+        }
+    }
+
+    @Test fun theSpringKeepsTheSpeedOfTheFinger() {
+        val slow = Spring(400.0).apply { target = 800.0 }
+        val fast = Spring(400.0).apply { target = 800.0; speed = 4000.0 }
+        repeat(3) { slow.step(1 / 60.0); fast.step(1 / 60.0) }
+        assertTrue(fast.at - slow.at > 80) // 98 without the pull
+    }
+
+    @Test fun aQuickSwipeGoesToTheNextHeight() {
+        val heights = listOf(400, 800, 1400)
+        fun at(at: Int, speed: Int) = restingPlace(heights, at.toDouble(), speed.toDouble(), 700.0)
+        assertEquals(1, at(450, 2000))
+        assertEquals(2, at(850, 2000))
+        assertEquals(2, at(1400, 2000))
+        assertEquals(1, at(1300, -2000))
+        assertEquals(0, at(700, -2000))
+        assertEquals(0, at(400, -2000))
+        assertEquals(0, at(550, 0)) // let go without a push: the nearest
+        assertEquals(1, at(650, 0))
+        assertEquals(1, at(550, 600)) // a gentle push tips the balance
+    }
+
+    @Test fun theMapCoastsForAMomentOnly() {
+        val coasting = Coasting(3000.0)
+        assertEquals(0.0, coasting.gone(0.0), 0.0)
+        assertTrue(coasting.speed(0.6) < 40)
+        assertEquals(390.0, coasting.gone(2.0), 1.0) // half of what the first version did
+    }
+
+    @Test fun aFlightBeginsAndEndsExactlyAndNeverLeapsOnTheWay() {
+        val a = Camera(worldX(Point(41.0367, 29.0310)), worldY(Point(41.0367, 29.0310)), 16.8)
+        val near = Camera(a.x + 1e-6, a.y, 15.2)
+        val far = Camera(worldX(Point(40.8776, 29.2310)), worldY(Point(40.8776, 29.2310)), 16.0)
+        for (b in listOf(near, far, Camera(a.x, a.y, 13.0), a)) {
+            val flight = Flight(a, b, 720 / 512.0)
+            assertTrue(flight.millis in 380..900)
+            for ((end, part) in listOf(a to 0.0, b to 1.0, a to 1e-9, b to 1 - 1e-9)) {
+                val c = flight.at(part)
+                assertEquals(end.zoom, c.zoom, 1e-4)
+                assertEquals(end.x, c.x, 1e-8)
+                assertEquals(end.y, c.y, 1e-8)
+            }
+            // On the screen, the picture never moves by more than a small part of its width from one frame to the next.
+            val frames = (flight.millis / 16).toInt()
+            (0..frames).map { flight.at(easeBoth(it / frames.toDouble())) }.zipWithNext { p, q ->
+                val width = 720 / worldPixels(512.0, minOf(p.zoom, q.zoom))
+                assertTrue(kotlin.math.hypot(q.x - p.x, q.y - p.y) < width / 4)
+            }
+        }
+        assertTrue("a long way is flown higher up", Flight(a, far, 720 / 512.0).at(0.5).zoom < 14)
+        assertTrue(Flight(a, far, 720 / 512.0).millis > Flight(a, near, 720 / 512.0).millis)
+    }
+
+    @Test fun aBusGlidesAlongItsRoad() {
+        val corner = Trail(listOf(Point(41.0, 29.0), Point(41.0, 29.01), Point(41.01, 29.01)))
+        val metre = 1 / 40_075_000.0 / kotlin.math.cos(Math.toRadians(41.0))
+        val a = corner.find(worldX(Point(41.0001, 29.005)), worldY(Point(41.0001, 29.005)), 60 * metre)!!
+        val b = corner.find(worldX(Point(41.005, 29.0101)), worldY(Point(41.005, 29.0101)), 60 * metre)!!
+        assertTrue(a < b)
+        corner.at((a + corner.along[1]) / 2) { _, y -> assertEquals(worldY(Point(41.0, 29.0)), y, 1e-9) } // still before the corner
+        corner.at(b) { x, y ->
+            assertEquals(worldX(Point(41.0, 29.01)), x, 1e-9)
+            assertEquals(worldY(Point(41.005, 29.0)), y, 1e-7)
+        }
+        assertEquals(null, corner.find(worldX(Point(41.02, 29.0)), worldY(Point(41.02, 29.0)), 60 * metre))
+        assertEquals(41.005, pointAt(worldX(Point(41.005, 29.0)), worldY(Point(41.005, 29.0))).lat, 1e-9)
     }
 }
