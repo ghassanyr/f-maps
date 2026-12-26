@@ -1,2 +1,2 @@
 - Do not use em dashes anywhere in the code
-- Do not commit, but propose a commit message after implementing an update
+- Propose a commit message after implementing an update. Do not use " in message

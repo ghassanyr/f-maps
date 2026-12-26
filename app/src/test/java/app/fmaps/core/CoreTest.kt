@@ -293,6 +293,85 @@ class ToyRouterTest {
         assertEquals("nothing comes after it", listOf("L1", "L2"), board.asGood(Journey(listOf(first)), 0, SATURDAY))
     }
 
+    private fun by(a: Int, b: Int, deadline: Int, time: Int = 0) = Router(toy.build()).planBy(toy.stops[a], toy.stops[b], SATURDAY, deadline, time)
+
+    @Test fun theLastBusThatIsInTime() {
+        val (a, b) = listOf(0, 8000).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 20), 500 to ALL, 510 to ALL, 520 to ALL, 530 to ALL)
+        val j = by(a, b, at(9, 0)).single()
+        assertEquals(at(8, 40) to at(9, 0), j.start to j.end)
+        assertEquals("a minute less is one bus earlier", at(8, 30), by(a, b, at(8, 59)).single().start)
+        assertTrue("they have all left", by(a, b, at(9, 0), time = at(8, 41)).isEmpty())
+    }
+
+    @Test fun inTimeWithAChangeAndWithoutALongWait() {
+        val (a, b, c) = listOf(0, 8000, 16000).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 10), 480 to ALL, 510 to ALL)
+        toy.line(listOf(b, c), listOf(0, 10), 520 to ALL, 525 to ALL, 540 to ALL) // the first one leaves as the other arrives
+        val j = by(a, c, at(9, 15)).single()
+        assertEquals(listOf(at(8, 30), at(8, 45)), j.rides.map { it.start }) // and not at nine
+        assertEquals("the earlier one, because 8:40 is too tight", at(8, 0), by(a, c, at(8, 50)).single().start)
+    }
+
+    @Test fun gettingOffCloserIsNeverTooLate() {
+        val (a, b, c) = listOf(0, 8000, 8900).map(toy::stop)
+        toy.line(listOf(a, b, c), listOf(0, 20, 40), 500 to ALL) // it is slow at the end: on foot from b, one is there at 8:57
+        val net = toy.build()
+        fun off(deadline: Int) = Router(net).planBy(toy.stops[a], Point(41.0, 29.0 + 8880 / 83_900.0), SATURDAY, deadline, 0)
+            .single().rides.single().let { net.patternStops[it.alight] }
+        assertEquals("less walking", c, off(at(9, 5)))
+        assertEquals("but in time", b, off(at(8, 58)))
+    }
+
+    /** Whoever leaves with the last journey is in time, and nobody who leaves later is: the two searches agree. */
+    @Test fun bothWaysToSearchAgree() {
+        val random = java.util.Random(1)
+        var trips = 0
+        repeat(80) {
+            val toy = Toy()
+            val stops = List(8) { toy.stop(it * 3000) } // too far apart to walk
+            repeat(10) {
+                val way = stops.shuffled(random).take(2 + random.nextInt(4))
+                val times = way.indices.runningFold(0) { t, _ -> t + 3 + random.nextInt(12) }.take(way.size)
+                toy.line(way, times, *Array(1 + random.nextInt(5)) { 420 + random.nextInt(240) to ALL })
+            }
+            val router = Router(toy.build())
+            val (a, b) = stops.shuffled(random).take(2).map { toy.stops[it] }
+            val deadline = at(9, 0) + random.nextInt(7200)
+            val last = router.planBy(a, b, SATURDAY, deadline, at(7, 0), limit = 50).maxOfOrNull { it.start }
+            fun soonest(time: Int) = router.plan(a, b, SATURDAY, time, limit = 50).minOfOrNull { it.end } ?: Int.MAX_VALUE
+            if (last == null) assertTrue("there is none", soonest(at(7, 0)) > deadline) else {
+                trips++
+                assertTrue("in time", soonest(last) <= deadline)
+                assertTrue("later is too late", soonest(last + 1) > deadline)
+            }
+        }
+        assertTrue("$trips", trips > 25)
+    }
+
+    @Test fun walkingAllTheWayEndsInTime() {
+        val (a, b) = listOf(0, 700).map(toy::stop)
+        val j = by(a, b, at(9, 0)).single()
+        assertTrue(j.rides.isEmpty())
+        assertEquals(at(9, 0), j.end)
+        assertTrue("too late to walk", by(a, b, at(9, 0), time = at(8, 55)).isEmpty())
+    }
+
+    @Test fun inTimeAfterMidnight() {
+        val (a, b) = listOf(0, 8000).map(toy::stop)
+        toy.line(listOf(a, b), listOf(0, 20), 1430 to ALL)
+        val j = by(a, b, at(24, 30)).single()
+        assertEquals(at(23, 50) to at(24, 10), j.start to j.end)
+    }
+
+    @Test fun fewChangesComeFirstAlsoWhenSomeoneMustBeThere() {
+        val (a, hub, c) = listOf(0, 4000, 9000).map(toy::stop)
+        toy.line(listOf(a, c), listOf(0, 45), 500 to ALL)
+        toy.line(listOf(a, hub), listOf(0, 10), 510 to ALL)
+        toy.line(listOf(hub, c), listOf(0, 20), 523 to ALL)
+        assertEquals(listOf(1, 2), by(a, c, at(9, 10)).filter { it.rides.isNotEmpty() }.map { it.rides.size })
+    }
+
     /** What Android says when a phone is turned by [yaw] to the east and then lifted by [lift] degrees. */
     private fun turned(yaw: Double, lift: Double): FloatArray {
         val (s, c) = Math.toRadians(yaw).let { kotlin.math.sin(it) to kotlin.math.cos(it) }
@@ -838,6 +917,39 @@ class RealNetworkTest {
     }
 
     private fun List<Journey>.uses(test: (Line) -> Boolean) = any { j -> j.rides.any { test(net.line(it.pattern)) } }
+
+    @Test fun realJourneysThatAreInTime() {
+        assertTrue("walks lead both ways", (0 until net.stopCount).all { s ->
+            (net.walksFrom[s] until net.walksFrom[s + 1]).all { w ->
+                val t = net.walkTo[w]
+                (net.walksFrom[t] until net.walksFrom[t + 1]).any { net.walkTo[it] == s && net.walkSeconds[it] == net.walkSeconds[w] }
+            }
+        })
+        val random = java.util.Random(3)
+        val used = (0 until net.stopCount).filter { net.callsFrom[it + 1] - net.callsFrom[it] >= 3 }
+        val plain = Router(net)
+        var trips = 0
+        var millis = 0L
+        repeat(40) {
+            val (a, b) = List(2) { net.stopPoint[used[random.nextInt(used.size)]] }
+            val deadline = at(7 + random.nextInt(16), random.nextInt(60))
+            val began = System.nanoTime()
+            val found = plain.planBy(a, b, monday, deadline, at(5, 0))
+            millis += (System.nanoTime() - began) / 1_000_000
+            if (found.isNotEmpty()) trips++
+            for (j in found) {
+                assertTrue("in time: ${describe(j)}", j.end <= deadline && j.start >= at(5, 0))
+                j.legs.zipWithNext { x, y -> assertTrue("legs overlap: ${describe(j)}", x.end <= y.start) }
+                j.rides.zipWithNext { x, y -> assertTrue("too tight: ${describe(j)}", y.start - x.end >= Router.CHANGE_SECONDS) }
+                for (r in j.rides) {
+                    assertTrue("a ride that goes somewhere", r.alight > r.board)
+                    assertEquals("times of one trip", net.time(r.trip, r.alight) - net.time(r.trip, r.board), r.end - r.start)
+                }
+            }
+        }
+        println("ROUTE BY $trips trips, ${millis / 40} ms each")
+        assertTrue("$trips", trips > 30)
+    }
 
     @Test fun realJourneys() {
         val toTaksim = plan("Kadıköy", "Taksim", at(8, 30))

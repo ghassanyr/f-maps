@@ -18,8 +18,9 @@ A tick means built and tested on the computer. The screens still need the check 
 
 - [ ] **Say what is missing.** Trams, funiculars, cable cars, minibuses and dolmuş are not in the app, but it
   never says so. Next: one sentence in "No route found" and in Settings.
-- [ ] **Clearer "Leave now" button.** It looks like it starts something, but opens a date and a time picker.
-  Next: try "+15 min" steps, and add "arrive by".
+- [x] **Arrive by.** The "Leave now" button opens one window: leave now, leave at or arrive by, then the day and the time.
+- [ ] **Clearer "Leave now" button.** It looks like it starts something, but opens the window for the time. Next: see
+  whether this confuses anyone.
 
 ## Trust
 
@@ -83,21 +84,24 @@ The new design first, because everything else is done with it:
 13. Stand on a street that you know and turn around: the light on the blue dot shows where you look, with the phone
     flat and upright. Near metal it can be wrong; moving the phone in an eight helps.
 14. Look up routes with changes: the arrows and "11H / 15H" are clear at a glance, and few changes come first.
+15. Tap "Leave now", choose "Arrive by" and turn the wheels with a thumb: they are easy to set. Then make one real
+    trip that way. You are there some minutes early, and "Remind me" tells you when to leave.
+16. Open a route and tap a bus, then Marmaray: the timetable is that of your stop and direction. Back leads to the route.
 
 Then the rest:
 
-15. Search with "Leave now" and wait two minutes: the times move on and the list does not jump.
-16. Open a route and switch the phone between light and dark: the same route is still open.
-17. Compare the live line with the bus that really arrives, also for a bus that waits at its first stop.
-18. Look at the pin, the walking minutes and the text for a change between stops with the same name.
-19. Open the app with location allowed, and once with it refused: the first screen makes sense both times. Compare
+17. Search with "Leave now" and wait two minutes: the times move on and the list does not jump.
+18. Open a route and switch the phone between light and dark: the same route is still open.
+19. Compare the live line with the bus that really arrives, also for a bus that waits at its first stop.
+20. Look at the pin, the walking minutes and the text for a change between stops with the same name.
+21. Open the app with location allowed, and once with it refused: the first screen makes sense both times. Compare
    a live minute under "Near you" with the bus that comes.
-20. Save a trip, search for two others, close the app and open it again: all three are there with new times.
-21. Look at a walk on the map: it follows streets, and nobody is sent through a closed gate or across a highway.
-22. Open a route with two buses: they have different colours, and Back shows which route is on the map.
-23. Make a whole trip with "Start trip alerts", the phone locked in a pocket, and part of it by metro. Every alert
+22. Save a trip, search for two others, close the app and open it again: all three are there with new times.
+23. Look at a walk on the map: it follows streets, and nobody is sent through a closed gate or across a highway.
+24. Open a route with two buses: they have different colours, and Back shows which route is on the map.
+25. Make a whole trip with "Start trip alerts", the phone locked in a pocket, and part of it by metro. Every alert
    can be felt and comes in time. Tap the notification: the trip opens again.
-24. Set a reminder for a later trip, lock the phone and wait for it.
-25. Turn TalkBack on: the handle opens and closes the panel, each screen says its name, the live line
+26. Set a reminder for a later trip, lock the phone and wait for it.
+27. Turn TalkBack on: the handle opens and closes the panel, each screen says its name, the live line
     does not talk all the time, and the map names its buses.
-26. Look at the battery after an hour of trip alerts, and at how long the app takes to start.
+28. Look at the battery after an hour of trip alerts, and at how long the app takes to start.

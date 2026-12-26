@@ -259,6 +259,16 @@ class Ui(private val activity: Activity) {
         contentDescription = "${line.mode.label} ${line.name}"
     }
 
+    /** The sign of a line and where it goes. A tap opens its timetable, which the clock at the end tells. */
+    fun lineButton(line: Line, fill: Int, towards: String, action: () -> Unit) = row().apply {
+        minimumHeight = dp(44)
+        addView(chip(line, fill))
+        addView(text(towards, 13f, muted).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+        addView(ImageView(activity).apply { setImageDrawable(icon(R.drawable.clock, accent)) }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(8) })
+        contentDescription = activity.getString(R.string.timetable_of, "${line.mode.label} ${line.name}") + ", " + towards
+        tappable(action)
+    }
+
     /** Stands between two rides that follow each other. */
     fun then() = ImageView(activity).apply {
         setImageDrawable(icon(R.drawable.chevron, muted))

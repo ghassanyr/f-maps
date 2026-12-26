@@ -7,7 +7,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.NotificationManager
-import android.app.TimePickerDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -34,6 +33,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.TimePicker
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
@@ -62,6 +62,7 @@ import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -70,6 +71,15 @@ import java.util.concurrent.Executors
 private const val REFRESH_MS = 60_000L
 private const val UPDATE_MS = 15_000L
 private const val RELOCATE_MS = 120_000L
+
+/** Most bus times are estimates, so whoever wants to be somewhere in time is there this many seconds before. */
+private const val EARLY = 300
+
+/** Until this hour, a journey belongs to the evening before. */
+private const val NIGHT_ENDS = 6
+
+/** Up to so many seconds before leaving, it is said how long that is, and after that at what time it is. */
+private const val SOON = 12 * 3600
 
 /** After this time without a position, the app says so. It still goes on looking. */
 private const val LOCATE_MS = 30_000L
@@ -130,12 +140,18 @@ class MainActivity : Activity() {
 
     private var from: Place? = null
     private var to: Place? = null
-    private var leaveAt: LocalDateTime? = null
+
+    /** When someone wants to leave, or to [arrive]. Null is as soon as possible. */
+    private class Wish(val time: LocalDateTime, val arrive: Boolean)
+    private var wish: Wish? = null
     private var journeys: List<Journey>? = null
 
-    /** The time for which [journeys] were found. Their seconds count from the midnight before it. */
+    /** The earliest time to leave for which [journeys] were found, and the day whose midnight their seconds count from. */
     private var plannedFor: LocalDateTime = LocalDateTime.now(ISTANBUL)
-    private val journeysDay get() = plannedFor.toLocalDate()
+    private var journeysDay: LocalDate = plannedFor.toLocalDate()
+
+    /** Nothing is there at the time that was wished for, so [journeys] are the soonest ones. */
+    private var tooLate = false
 
     /** The route that was opened last: its card is marked, and it stays on the map. */
     private var chosen: Any? = null
@@ -372,7 +388,8 @@ class MainActivity : Activity() {
             putInt(AT, sheet.at.ordinal)
             putBundle(FROM, from?.let(Outing::pack))
             putBundle(TO, to?.let(Outing::pack))
-            putString(LEAVE_AT, leaveAt?.toString())
+            putString(WISH, wish?.time?.toString())
+            putBoolean(ARRIVE, wish?.arrive == true)
             if (journeys != null) putString(PLANNED_FOR, plannedFor.toString())
             putIntArray(OPEN, screens.last().journey?.let(::ridesOf))
         })
@@ -385,7 +402,7 @@ class MainActivity : Activity() {
     private fun restore(trip: Bundle) {
         from = trip.getBundle(FROM)?.let(Outing::unpack)
         to = trip.getBundle(TO)?.let(Outing::unpack)
-        leaveAt = trip.getString(LEAVE_AT)?.let(LocalDateTime::parse)
+        wish = trip.getString(WISH)?.let { Wish(LocalDateTime.parse(it), trip.getBoolean(ARRIVE)) }
         here = listOfNotNull(from, to).firstOrNull { it.mine }?.point
         // The numbers of lines and stops mean something else in another timetable.
         val same = trip.getInt(BUILT) == net.built
@@ -398,7 +415,7 @@ class MainActivity : Activity() {
         val a = from
         val b = to
         if (a == null || b == null || results == null) return
-        val time = trip.getString(PLANNED_FOR)?.let(LocalDateTime::parse) ?: leaveAt ?: now()
+        val time = trip.getString(PLANNED_FOR)?.let(LocalDateTime::parse) ?: earliest()
         calculate(a, b, time, quiet = false) {
             if (results?.open != true) return@calculate
             val rides = trip.getIntArray(OPEN)
@@ -434,9 +451,11 @@ class MainActivity : Activity() {
                 }
                 from = outing.from
                 to = outing.to
-                leaveAt = null
+                wish = null
+                tooLate = false
                 journeys = listOf(j)
                 plannedFor = outing.day.atStartOfDay()
+                journeysDay = outing.day
                 chosen = routeOf(j)
                 while (screens.size > 1) screens.removeAt(screens.lastIndex)
                 screens += resultsScreen()
@@ -498,7 +517,7 @@ class MainActivity : Activity() {
     private fun forgetRoute() {
         from = null
         to = null
-        leaveAt = null
+        wish = null
         journeys = null
         chosen = null
         planning++
@@ -927,7 +946,7 @@ class MainActivity : Activity() {
         }
         from = a
         to = b
-        leaveAt = null
+        wish = null
         openPlanned()
     }
 
@@ -995,9 +1014,9 @@ class MainActivity : Activity() {
 
         fun fillPills() {
             pills.removeAllViews()
-            val time = leaveAt
-            pills.addView(ui.pill(if (time == null) getString(R.string.leave_now) else getString(R.string.leave_at, time.format(WHEN)), R.drawable.clock) { chooseTime() })
-            if (time != null) pills.addView(ui.pill(getString(R.string.now)) { leaveAt = null; plan() })
+            val time = wish
+            pills.addView(ui.pill(if (time == null) getString(R.string.leave_now) else getString(if (time.arrive) R.string.arrive_by else R.string.leave_at, whenOf(time.time)), R.drawable.clock) { chooseTime() })
+            if (time != null) pills.addView(ui.pill(getString(R.string.now)) { wish = null; plan() })
             val a = from ?: return
             val b = to ?: return
             val saved = trips.find(Trip(a, b))?.saved == true
@@ -1021,6 +1040,8 @@ class MainActivity : Activity() {
                 }
                 all.isEmpty() -> found.addView(ui.text(getString(R.string.no_route), 15f, ui.ink), ui.inset(4))
                 else -> {
+                    val goal = wish
+                    if (tooLate && goal != null) found.addView(ui.notice(getString(R.string.too_late, whenOf(goal.time))), ui.inset(0).apply { bottomMargin = ui.dp(12) })
                     showExpiry(all, found)
                     facts = all.map { j ->
                         val text = ui.text("", 13f, ui.muted)
@@ -1049,7 +1070,7 @@ class MainActivity : Activity() {
             for ((j, text) in facts) {
                 val left = j.start - second
                 // The time to leave is of no use for a trip on another day, and a walk can begin at any time.
-                val leave = if (leaveAt != null || j.rides.isEmpty() || left < -60) emptyList() else listOf(words.leaveIn(left))
+                val leave = if (wish?.arrive == false || j.rides.isEmpty() && wish == null || left < -60 || wish != null && left > SOON) emptyList() else listOf(words.leaveIn(left))
                 text.text = ui.join(leave + factsOf(j))
             }
         }
@@ -1064,6 +1085,12 @@ class MainActivity : Activity() {
 
     private fun now(): LocalDateTime = LocalDateTime.now(ISTANBUL)
 
+    /** From when on someone can leave. */
+    private fun earliest() = wish?.takeIf { !it.arrive }?.time ?: now()
+
+    /** A time, with its day if that is not today. */
+    private fun whenOf(time: LocalDateTime): String = time.format(if (time.toLocalDate() == now().toLocalDate()) HOUR else WHEN)
+
     private fun plan() {
         journeys = null
         chosen = null
@@ -1073,37 +1100,54 @@ class MainActivity : Activity() {
         if (a != null && b != null) {
             trips.used(Trip(a, b))
             saveTrips()
-            calculate(a, b, leaveAt ?: now(), quiet = false)
+            calculate(a, b, earliest(), quiet = false)
         }
         results?.fill?.invoke()
     }
 
     /**
-     * Finds journeys in the background and shows them. A [quiet] search leaves the old ones on the
-     * screen until then, and comes to nothing if the list of routes is no longer open.
+     * Finds journeys in the background and shows them, for someone who can leave from [time] on. A [quiet] search
+     * leaves the old ones on the screen until then, and comes to nothing if the list of routes is no longer open.
      */
     private fun calculate(a: Place, b: Place, time: LocalDateTime, quiet: Boolean, then: () -> Unit = {}) {
         val turn = ++planning
+        val goal = wish?.takeIf { it.arrive }?.time
         worker.execute {
-            val found = router.plan(a.point, b.point, time.toLocalDate(), time.toLocalTime().toSecondOfDay())
+            fun leaving(from: LocalDateTime) = from.toLocalDate() to router.plan(a.point, b.point, from.toLocalDate(), from.toLocalTime().toSecondOfDay())
+            val inTime = goal?.let { arriving(a.point, b.point, it, time) }
+            val missed = inTime != null && inTime.second.isEmpty()
+            // Then the soonest ones are the best that is left, also when the goal is on a later day.
+            val (day, found) = if (!missed) inTime ?: leaving(time) else leaving(maxOf(time, goal.minusHours(6)))
             main.post {
                 if (turn != planning || isDestroyed || quiet && results?.open != true) return@post
-                val same = found == journeys && a.point == from?.point && b.point == to?.point
+                val same = found == journeys && day == journeysDay && missed == tooLate && a.point == from?.point && b.point == to?.point
                 from = a
                 to = b
                 journeys = found
+                journeysDay = day
                 plannedFor = time
+                tooLate = missed
                 if (!same) results?.fill?.invoke()
                 then()
             }
         }
     }
 
-    /** Brings the routes for "leave now" up to date. A time that someone chose stays as it is. */
+    /** Journeys that are there some minutes before [goal], or else just in time, and the day that their times count from. */
+    private fun arriving(a: Point, b: Point, goal: LocalDateTime, earliest: LocalDateTime): Pair<LocalDate, List<Journey>> {
+        // A journey that ends in the night may begin on the evening before.
+        val day = if (goal.hour < NIGHT_ENDS) goal.toLocalDate().minusDays(1) else goal.toLocalDate()
+        val first = maxOf(0, Stops.secondOf(day, earliest))
+        fun by(deadline: Int) = router.planBy(a, b, day, deadline, first)
+        val deadline = Stops.secondOf(day, goal)
+        return day to by(deadline - EARLY).ifEmpty { by(deadline) }
+    }
+
+    /** Brings the routes up to date. A time to leave that someone chose stays as it is. */
     private fun replan() {
         val a = from ?: return
         val b = to ?: return
-        if (leaveAt != null || journeys == null || Duration.between(plannedFor, now()).seconds < 45) return
+        if (wish?.arrive == false || journeys == null || Duration.between(plannedFor, now()).seconds < 45) return
         calculate(a, b, now(), quiet = true)
     }
 
@@ -1121,14 +1165,71 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Asks when to leave or to arrive, all in one window. */
     private fun chooseTime() {
-        val start = leaveAt ?: now()
-        DatePickerDialog(this, { _, y, m, d ->
-            TimePickerDialog(this, { _, h, min ->
-                leaveAt = LocalDateTime.of(y, m + 1, d, h, min)
+        val old = wish
+        var way = old?.arrive // null is "leave now"
+        val now = now()
+        var time = old?.time ?: now
+        var touched = old != null
+        val clock = layoutInflater.inflate(R.layout.time, null) as TimePicker
+        clock.setIs24HourView(false)
+        val ways = ui.flow(8)
+        val days = ui.flow(8)
+        val content = ui.column().apply {
+            setPadding(ui.dp(20), ui.dp(12), ui.dp(20), 0)
+            addView(ways)
+            addView(days, ui.spaced(16))
+            addView(clock, ui.spaced(4))
+        }
+
+        fun fill() {
+            ways.removeAllViews()
+            for ((text, value) in listOf(R.string.leave_now to null, R.string.way_leave to false, R.string.way_arrive to true)) {
+                ways.addView(ui.choice(getString(text), way == value) {
+                    clock.clearFocus() // takes over what was typed
+                    way = value
+                    // Until someone sets a time, it is one that makes sense.
+                    if (!touched) time = if (value == true) now.plusMinutes(60L + (5 - now.minute % 5) % 5) else now
+                    fill()
+                })
+            }
+            days.visibility = if (way == null) View.GONE else View.VISIBLE
+            clock.visibility = days.visibility
+            days.removeAllViews()
+            val day = time.toLocalDate()
+            fun day(name: String, chosen: Boolean, action: () -> Unit) = days.addView(ui.choice(name, chosen, action))
+            fun take(new: LocalDate) {
+                clock.clearFocus()
+                touched = true
+                time = time.with(new)
+                fill()
+            }
+            val today = now.toLocalDate()
+            day(getString(R.string.today), day == today) { take(today) }
+            day(getString(R.string.tomorrow), day == today.plusDays(1)) { take(today.plusDays(1)) }
+            val other = day != today && day != today.plusDays(1)
+            day(if (other) day.format(SHORT_DAY) else getString(R.string.other_day), other) {
+                DatePickerDialog(this, { _, y, m, d -> take(LocalDate.of(y, m + 1, d)) }, day.year, day.monthValue - 1, day.dayOfMonth).apply {
+                    datePicker.minDate = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }.show()
+            }
+            clock.setOnTimeChangedListener(null)
+            clock.hour = time.hour
+            clock.minute = time.minute
+            clock.setOnTimeChangedListener { _, h, m ->
+                touched = true
+                time = time.withHour(h).withMinute(m)
+            }
+        }
+        fill()
+        AlertDialog.Builder(this).setTitle(R.string.when_title).setView(ui.scroll(content))
+            .setPositiveButton(R.string.done) { _, _ ->
+                clock.clearFocus()
+                wish = way?.let { Wish(time.truncatedTo(ChronoUnit.MINUTES), it) }
                 plan()
-            }, start.hour, start.minute, false).show()
-        }, start.year, start.monthValue - 1, start.dayOfMonth).show()
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     private fun choosePoint(p: Point) {
@@ -1328,7 +1429,7 @@ class MainActivity : Activity() {
     private fun relocate() {
         val a = from ?: return
         val b = to ?: return
-        if (leaveAt != null || !a.mine && !b.mine || SystemClock.elapsedRealtime() - located < RELOCATE_MS) return
+        if (wish?.arrive == false || !a.mine && !b.mine || SystemClock.elapsedRealtime() - located < RELOCATE_MS) return
         located = SystemClock.elapsedRealtime()
         position { p -> if (p != null && from === a && to === b) moved(p) }
     }
@@ -1337,7 +1438,7 @@ class MainActivity : Activity() {
     private fun moved(p: Point) {
         val a = from ?: return
         val b = to ?: return
-        if (leaveAt != null || !a.mine && !b.mine || journeys == null || results?.open != true) return
+        if (wish?.arrive == false || !a.mine && !b.mine || journeys == null || results?.open != true) return
         if (p.metresTo((if (a.mine) a else b).point) < 50) return
         fun there(place: Place) = if (place.mine) Place(place.name, p, mine = true) else place
         calculate(there(a), there(b), now(), quiet = true)
@@ -1434,6 +1535,7 @@ class MainActivity : Activity() {
         else walks.sumOf { words.gap(it.start, it.end) }.let { if (it > 0) facts += getString(R.string.walking, minutes(it * 60)) }
         j.rides.map { net.line(it.pattern) }.filter { it.approximate }.map { it.name }.distinct().takeIf { it.isNotEmpty() }
             ?.let { facts += getString(R.string.approximate, it.joinToString(", ")) }
+        wish?.takeIf { it.arrive && !tooLate }?.let { facts += getString(R.string.early, minutes(words.gap(j.end, Stops.secondOf(journeysDay, it.time)) * 60)) }
         return facts
     }
 
@@ -1507,7 +1609,7 @@ class MainActivity : Activity() {
         var tapped: () -> Unit = {}
         val alerts = ui.pill("", R.drawable.alerts, main = true) { tapped() }
         val later = ui.pill(getString(R.string.find_later), R.drawable.clock) {
-            leaveAt = null
+            wish = null
             back()
             plan()
         }
@@ -1556,10 +1658,7 @@ class MainActivity : Activity() {
                     val others = board.alternatives(leg)
                     step(i, about + clock(leg.start), about + clock(leg.end), color) {
                         addView(ui.text(stopName(net.patternStops[leg.board]), 16f, ui.ink, bold = true))
-                        addView(ui.row().apply {
-                            addView(ui.chip(line, color))
-                            addView(ui.text(getString(R.string.towards, Search.front(net.patternHeadsign[leg.pattern])), 13f, ui.muted).apply { maxLines = 2 }, ui.after(8))
-                        }, ui.spaced(6))
+                        addView(ui.lineButton(line, color, getString(R.string.towards, Search.front(net.patternHeadsign[leg.pattern]))) { openTimetable(leg, day) })
                         if (line.mode == Mode.BUS) {
                             val row = ui.text("", 14f, ui.live, bold = true)
                             addView(row, ui.spaced(6))
@@ -1579,14 +1678,14 @@ class MainActivity : Activity() {
         val liveLines = liveRows.map { net.line(it.ride.pattern).name }.distinct()
         fun second() = Duration.between(day.atStartOfDay(), now()).seconds.toInt()
         fun soon() = j.start - second() < LIVE_AHEAD
-        val anyTime = leaveAt == null
+        val anyTime = wish == null
         update = {
             val second = second()
             val wait = j.start - second
             status.text = when {
                 j.rides.isEmpty() -> words.between(j.start, j.end) // a walk can begin at any time
                 second >= j.end -> getString(R.string.over, clock(j.end))
-                wait > 12 * 3600 -> getString(R.string.leave_at, day.atStartOfDay().plusSeconds(j.start.toLong()).format(WHEN))
+                wait > SOON -> getString(R.string.leave_at, day.atStartOfDay().plusSeconds(j.start.toLong()).format(WHEN))
                 wait > -60 -> words.leaveIn(wait)
                 else -> getString(R.string.started, minutes(-wait / 60 * 60))
             }
@@ -1638,6 +1737,18 @@ class MainActivity : Activity() {
             }.distinctBy { it.first }.map { (b, line, towards) -> Shown(b, line, towards, faded = mines.isNotEmpty() && b !in mines) })
             if (soon()) askLive(this, liveLines)
         }
+    }
+
+    /** The timetable of the line that someone rides, where they get on and on that [day]. */
+    private fun openTimetable(ride: Ride, day: LocalDate) {
+        val line = net.patternLine[ride.pattern]
+        val directions = board.directions(line)
+        val way = directions.indexOfFirst { ride.pattern in it.patterns }
+        val stops = net.stopsOf(directions[way].main).dropLast(1)
+        val stop = net.patternStops[ride.board]
+        // Some buses take another way than most of their line. Then it is the nearest stop.
+        val at = stops.indexOf(stop).takeIf { it >= 0 } ?: stops.indices.minBy { net.stopPoint[stops[it]].metresTo(net.stopPoint[stop]) }
+        go(timetableScreen(line, way, at, Integer.numberOfTrailingZeros(Router.dayBit(day))))
     }
 
     private fun stopName(stop: Int) = net.stopName[stop]
@@ -2116,7 +2227,8 @@ class MainActivity : Activity() {
         const val AT = "at"
         const val FROM = "from"
         const val TO = "to"
-        const val LEAVE_AT = "leave at"
+        const val WISH = "wish"
+        const val ARRIVE = "arrive"
         const val PLANNED_FOR = "planned for"
         const val OPEN = "open"
         // What a permission was asked for.
@@ -2131,6 +2243,8 @@ class MainActivity : Activity() {
         const val CLOSE_HOME = 16.8
         const val CLOSE_STOP = 17.4
         const val CLOSE_STEP = 16.7
+        val HOUR: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        val SHORT_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.UK)
         val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", java.util.Locale.UK)
         val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK)
     }

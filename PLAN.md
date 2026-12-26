@@ -19,6 +19,7 @@ What is still to do is in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 | Place search | A list of about 146,000 places ships in the app. A button searches online with Photon; text is sent only when it is tapped |
 | Walking | Along the streets of OpenStreetMap, which ship in the app. No way on foot means no walk. Hills and stairs do not count |
 | Order of routes | People want to walk little. A minute on foot counts as two, from the eleventh on as three, and each change as 15 more. Walking all the way for more than 20 minutes always comes last |
+| Arrive by | Plans to be there 5 minutes before, because most bus times are estimates. If only a later arrival is still in time, it shows that. If none is, it says so and shows the soonest routes |
 | Following a trip | By GPS, only after a tap on "Start trip alerts" and only until arrival. On a ride the place counts, not the clock; without a position, as in the metro, the timetable does |
 | Language | English interface; stop and line names stay in Turkish |
 | Old timetables | Use the freshest source that works. If it fails, use the older data and mark times as approximate. When a timetable has ended, say so once and not on every route |
@@ -140,6 +141,15 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - A tap on "To ..." above an open route searches for another destination.
 - The clock for leaving later has 12 hours with AM and PM. All other times stay as they were, with 24 hours.
 - Bus stops say "To Üsküdar" and not only "Üsküdar". Stops whose sign only says "Son Durak" (last stop) stay as they are.
+- **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 26 December 2026.
+
+### 13. Arrive by, and timetables from a route
+
+- One can say when to be somewhere, and the app says when to leave. The search goes backwards from there: for each number of vehicles it finds the latest departure that is in time. The order of the routes has the same weights as before, counted from the departure.
+- Measured on 303 random trips against the search forwards: every route was in time, and none was missed. In four, one of the two searches found a slightly better trip, because a bus overtakes another one of its line. Both take about 55 ms on the PC.
+- Leave now, leave at and arrive by share one window, with the days as buttons and the time as wheels. "Other day" opens the calendar.
+- With "arrive by", the routes renew themselves each minute as with "leave now", and those that have left drop out.
+- In an open route, a tap on a line opens its timetable: in the direction of the ride, from the stop where one gets on, and for the day of the trip.
 - **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 26 December 2026.
 
 ## Risks

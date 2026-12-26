@@ -29,7 +29,16 @@
     <string name="swap">Swap start and destination</string>
     <string name="leave_now">Leave now</string>
     <string name="leave_at">Leave %1$s</string>
+    <string name="arrive_by">Arrive by %1$s</string>
     <string name="now">Now</string>
+    <string name="when_title">When?</string>
+    <string name="way_leave">Leave at</string>
+    <string name="way_arrive">Arrive by</string>
+    <string name="today">Today</string>
+    <string name="tomorrow">Tomorrow</string>
+    <string name="other_day">Other day</string>
+    <string name="early">%1$s early</string>
+    <string name="too_late">You can’t be there by %1$s. These are the soonest routes.</string>
     <string name="route_hint">Choose a start and a destination in the box above. You can also press and hold on the map.</string>
     <string name="your_trips">Your trips</string>
     <string name="no_trips">Trips that you look up appear here. Search for a place, or press and hold on the map.</string>
