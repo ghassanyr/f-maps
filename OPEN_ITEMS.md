@@ -87,21 +87,24 @@ The new design first, because everything else is done with it:
 15. Tap "Leave now", choose "Arrive by" and turn the wheels with a thumb: they are easy to set. Then make one real
     trip that way. You are there some minutes early, and "Remind me" tells you when to leave.
 16. Open a route and tap a bus, then Marmaray: the timetable is that of your stop and direction. Back leads to the route.
+17. Open the app indoors after an hour: stops and trips are there at once with a grey dot, which turns blue. Then read
+    "Finding you" in Settings: it says how long the search took. If the note speaks of satellites, tap it.
+18. Look up a trip that a rare line serves: it stands below the others, and not in their place.
 
 Then the rest:
 
-17. Search with "Leave now" and wait two minutes: the times move on and the list does not jump.
-18. Open a route and switch the phone between light and dark: the same route is still open.
-19. Compare the live line with the bus that really arrives, also for a bus that waits at its first stop.
-20. Look at the pin, the walking minutes and the text for a change between stops with the same name.
-21. Open the app with location allowed, and once with it refused: the first screen makes sense both times. Compare
+19. Search with "Leave now" and wait two minutes: the times move on and the list does not jump.
+20. Open a route and switch the phone between light and dark: the same route is still open.
+21. Compare the live line with the bus that really arrives, also for a bus that waits at its first stop.
+22. Look at the pin, the walking minutes and the text for a change between stops with the same name.
+23. Open the app with location allowed, and once with it refused: the first screen makes sense both times. Compare
    a live minute under "Near you" with the bus that comes.
-22. Save a trip, search for two others, close the app and open it again: all three are there with new times.
-23. Look at a walk on the map: it follows streets, and nobody is sent through a closed gate or across a highway.
-24. Open a route with two buses: they have different colours, and Back shows which route is on the map.
-25. Make a whole trip with "Start trip alerts", the phone locked in a pocket, and part of it by metro. Every alert
+24. Save a trip, search for two others, close the app and open it again: all three are there with new times.
+25. Look at a walk on the map: it follows streets, and nobody is sent through a closed gate or across a highway.
+26. Open a route with two buses: they have different colours, and Back shows which route is on the map.
+27. Make a whole trip with "Start trip alerts", the phone locked in a pocket, and part of it by metro. Every alert
    can be felt and comes in time. Tap the notification: the trip opens again.
-26. Set a reminder for a later trip, lock the phone and wait for it.
-27. Turn TalkBack on: the handle opens and closes the panel, each screen says its name, the live line
+28. Set a reminder for a later trip, lock the phone and wait for it.
+29. Turn TalkBack on: the handle opens and closes the panel, each screen says its name, the live line
     does not talk all the time, and the map names its buses.
-28. Look at the battery after an hour of trip alerts, and at how long the app takes to start.
+30. Look at the battery after an hour of trip alerts, and at how long the app takes to start.

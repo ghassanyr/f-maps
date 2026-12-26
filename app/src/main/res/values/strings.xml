@@ -101,7 +101,17 @@
     <string name="location_off">Location is turned off on this phone.</string>
     <string name="location_denied">Without location access, choose a stop or a point on the map.</string>
     <string name="no_location">Still looking for you. It is quicker near a window or outdoors.</string>
-    <string name="no_location_accuracy">Still looking. Indoors, turn on “Location Accuracy” in Android’s settings.</string>
+    <string name="place_old">Your place %1$s ago</string>
+    <string name="place_rough">Your place, accurate to about %1$s</string>
+    <string name="place_updating">Updating…</string>
+    <string name="place_help">Slow, because only satellites are used. Tap to turn on “Location Accuracy”.</string>
+    <string name="place_elsewhere">You are somewhere else now. Tap for routes from here.</string>
+    <string name="about_hours">%1$d h</string>
+    <string name="place_title">Finding you</string>
+    <string name="place_known">When you opened the app, your place was known at once.</string>
+    <string name="place_times">After you opened the app: first place %1$s, exact place %2$s.</string>
+    <string name="seconds">after %1$.1f s</string>
+    <string name="not_yet">not yet</string>
 
     <string name="or_lines">%1$s or %2$s</string>
     <string name="walk_only">Walk all the way</string>

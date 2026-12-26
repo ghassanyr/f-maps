@@ -23,7 +23,7 @@ What is still to do is in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 | Following a trip | By GPS, only after a tap on "Start trip alerts" and only until arrival. On a ride the place counts, not the clock; without a position, as in the metro, the timetable does |
 | Language | English interface; stop and line names stay in Turkish |
 | Old timetables | Use the freshest source that works. If it fails, use the older data and mark times as approximate. When a timetable has ended, say so once and not on every route |
-| Privacy | Saved and recent trips stay on the phone, and "my location" is saved without its position. IBB is asked about lines, never about a place |
+| Privacy | Saved and recent trips stay on the phone, and "my location" is saved in them without its position. One last place is kept, on the phone only, so that the next start has something to show; each new one overwrites it. IBB is asked about lines, never about a place |
 
 ## Data sources (checked 19 December 2026)
 
@@ -150,6 +150,16 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - Leave now, leave at and arrive by share one window, with the days as buttons and the time as wheels. "Other day" opens the calendar.
 - With "arrive by", the routes renew themselves each minute as with "leave now", and those that have left drop out.
 - In an open route, a tap on a line opens its timetable: in the direction of the ride, from the stop where one gets on, and for the day of the trip.
+- **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 26 December 2026.
+
+### 14. A place at once, and lines that run rarely
+
+- The place of the phone used to take 15 to 20 seconds indoors, with an empty screen until then. Now the search starts beside the loading of the timetable, and the last known place is shown at once, up to two days old. Its dot is grey, and a note on the map says how old it is.
+- A rough place from Wi-Fi or phone masts is used at once if it is right to 500 m. If it fits the last known place, that one counts as confirmed. Routes from a place that was not certain correct themselves, and an open route says when it no longer begins where the phone is.
+- If "Location Accuracy" is off in Android's settings, only satellites can find the phone. The note says so at once, and a tap on it opens the settings.
+- The settings say how long the last search took, because this can only be measured on a real phone.
+- Lines that run rarely were hidden: everything that left more than half the travel time before the best route was dropped, and a search for the best does not see them. Now up to two such routes stand below the others: up to 90 minutes away from the best, with no more changes and little walking.
+- Measured on 397 random trips: the first route is the same in all of them, none is lost, there are 3.5 cards instead of 3.0, and a search takes 61 ms instead of 33 on the PC. The first screen leaves this out.
 - **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 26 December 2026.
 
 ## Risks

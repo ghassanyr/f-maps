@@ -372,6 +372,31 @@ class ToyRouterTest {
         assertEquals(listOf(1, 2), by(a, c, at(9, 10)).filter { it.rides.isNotEmpty() }.map { it.rides.size })
     }
 
+    /** Two lines from one corner, which go to two hubs, and one that runs rarely. */
+    @Test fun aLineThatRunsRarelyIsShownToo() {
+        val (a, b, c, d) = listOf(0, 8000, 16000, 12000).map(toy::stop)
+        val often = (420..720 step 10).map { it to ALL }.toTypedArray()
+        toy.line(listOf(a, b), listOf(0, 20), 500 to ALL) // the usual one
+        toy.line(listOf(a, d), listOf(0, 20), 430 to ALL, 590 to ALL) // it leaves 70 minutes before, and then too late
+        toy.line(listOf(b, c), listOf(0, 20), *often)
+        toy.line(listOf(d, c), listOf(0, 20), *often)
+        val by = by(a, c, at(9, 20))
+        assertEquals("last, and once", listOf(listOf(0, 2), listOf(1, 3)), by.map { j -> j.rides.map { it.pattern } })
+        assertEquals(at(7, 10), by.last().start)
+        val now = plan(a, c, at(8, 0))
+        assertEquals("the same for leaving", listOf(at(8, 20), at(9, 50)), now.map { it.start })
+        assertEquals("not more than an hour and a half", 1, plan(a, c, at(7, 0)).count { it.start > at(7, 10) && it.rides[0].pattern == 0 })
+        assertEquals("the first screen needs only one", 1, Router(toy.build()).plan(toy.stops[a], toy.stops[c], SATURDAY, at(8, 0), rare = false).size)
+    }
+
+    @Test fun aRareLineWithMoreChangesIsNotShown() {
+        val (a, b, c) = listOf(0, 8000, 16000).map(toy::stop)
+        toy.line(listOf(a, c), listOf(0, 40), 500 to ALL)
+        toy.line(listOf(a, b), listOf(0, 20), 430 to ALL)
+        toy.line(listOf(b, c), listOf(0, 20), 455 to ALL)
+        assertEquals(listOf(0), by(a, c, at(9, 20)).flatMap { j -> j.rides.map { it.pattern } })
+    }
+
     /** What Android says when a phone is turned by [yaw] to the east and then lifted by [lift] degrees. */
     private fun turned(yaw: Double, lift: Double): FloatArray {
         val (s, c) = Math.toRadians(yaw).let { kotlin.math.sin(it) to kotlin.math.cos(it) }
@@ -1371,44 +1396,87 @@ class MotionTest {
         assertEquals(41.005, pointAt(worldX(Point(41.005, 29.0)), worldY(Point(41.005, 29.0))).lat, 1e-9)
     }
 
+    private val home = Point(41.0, 29.0)
+    private fun east(metres: Int) = Point(41.0, 29.0 + metres / 83_900.0)
+    private fun last(age: Long, metres: Float = 15f, trust: Trust = Trust.OLD) = Found(home, metres, 1_000_000_000 - age, trust)
+    private val start = 1_000_000_000L
+    private fun check(point: Point, trust: Trust, spot: Found?) {
+        assertEquals(point, spot?.point)
+        assertEquals(trust, spot?.trust)
+    }
+
     @Test fun anExactPositionIsUsedAtOnce() {
-        val here = Point(41.0, 29.0)
         val seek = Seek(began = 1_000, rough = false)
-        assertEquals(here, seek.hear(here, 20f, now = 1_200))
+        check(home, Trust.SURE, seek.hear(home, 20f, now = 1_200))
         assertTrue(seek.over)
+        assertEquals(200L, seek.exactAfter)
         assertEquals(null, seek.hear(Point(41.1, 29.0), 5f, now = 2_000))
     }
 
-    @Test fun aRoughPositionWaitsForABetterOne() {
+    @Test fun aVeryRoughPositionWaitsForABetterOne() {
         val mast = Point(41.01, 29.0)
-        val exact = Point(41.0, 29.0)
         val seek = Seek(began = 0, rough = false)
         assertEquals(null, seek.hear(mast, 900f, now = 500))
-        assertEquals("better than nothing", mast, seek.look(Seek.PATIENCE))
+        check(mast, Trust.ROUGH, seek.look(Seek.PATIENCE))
         assertFalse(seek.over)
         assertEquals("said already", null, seek.look(Seek.PATIENCE + 1_000))
         assertEquals("a worse one changes nothing", null, seek.hear(Point(41.05, 29.0), 3_000f, now = 9_000))
-        assertEquals(exact, seek.hear(exact, 15f, now = 20_000))
+        check(home, Trust.SURE, seek.hear(home, 15f, now = 20_000))
         assertTrue(seek.over)
     }
 
+    @Test fun aFairlyRoughOneDoesNotWait() {
+        val seek = Seek(began = 0, rough = false)
+        check(east(200), Trust.ROUGH, seek.hear(east(200), 300f, now = 900))
+        assertEquals(900L, seek.roughAfter)
+        assertEquals(null, seek.exactAfter)
+        check(east(100), Trust.ROUGH, seek.hear(east(100), 200f, now = 2_000))
+        check(home, Trust.SURE, seek.hear(home, 30f, now = 9_000))
+    }
+
+    @Test fun theLastPlaceIsShownWhileTheNewOneIsLookedFor() {
+        val seek = Seek(start, rough = false, last = last(40 * 60_000))
+        check(home, Trust.OLD, seek.told)
+        assertFalse(seek.over)
+        assertEquals("too rough to say anything", null, seek.hear(east(500), 900f, start + Seek.PATIENCE))
+        check(home, Trust.SURE, seek.hear(east(150), 250f, start + 6_000)) // the phone has not moved
+        assertFalse("but it may be more exact", seek.over)
+        check(east(20), Trust.SURE, seek.hear(east(20), 12f, start + 15_000))
+        assertTrue(seek.over)
+    }
+
+    @Test fun whoHasTravelledIsNotShownWhereTheyWere() {
+        val seek = Seek(start, rough = false, last = last(40 * 60_000))
+        check(east(5_000), Trust.ROUGH, seek.hear(east(5_000), 400f, start + 1_000))
+    }
+
+    @Test fun aPlaceFromAMomentAgoIsEnough() {
+        assertTrue(Seek(start, rough = false, last = last(30_000)).over)
+        assertFalse("not if it was rough", Seek(start, rough = false, last = last(30_000, 400f)).over)
+        val walking = Seek(start, rough = false, last = last(120_000, trust = Trust.SURE))
+        check(home, Trust.SURE, walking.told)
+        assertFalse(walking.over)
+        assertEquals("a mast is no reason to jump", null, walking.hear(east(450), 300f, start + 500))
+        check(Trust.OLD, Seek(start, rough = false, last = last(240_000, trust = Trust.SURE)))
+        assertEquals("of no use any more", null, Seek(start, rough = false, last = last(Seek.OLDEST + 1)).told)
+    }
+
+    private fun check(trust: Trust, seek: Seek) = assertEquals(trust, seek.told?.trust)
+
     @Test fun theSearchGoesOnUntilSomethingIsFound() {
-        val here = Point(41.0, 29.0)
         val cold = Seek(began = 0, rough = false)
         assertEquals(null, cold.look(Seek.LIMIT))
         assertFalse("GPS may need minutes", cold.over)
-        assertEquals(here, cold.hear(here, 400f, now = 180_000))
+        check(home, Trust.ROUGH, cold.hear(home, 400f, now = 180_000))
         assertTrue(cold.over)
 
         val rough = Seek(began = 0, rough = false)
-        rough.hear(here, 400f, now = 100)
-        assertEquals(here, rough.look(Seek.PATIENCE))
+        check(home, Trust.ROUGH, rough.hear(home, 400f, now = 100))
         rough.look(Seek.LIMIT)
         assertTrue("a rough one is enough in the end", rough.over)
     }
 
     @Test fun whoAllowsOnlyTheRoughPositionDoesNotWait() {
-        val here = Point(41.0, 29.0)
-        assertEquals(here, Seek(began = 0, rough = true).hear(here, 2_000f, now = 100))
+        check(home, Trust.SURE, Seek(began = 0, rough = true).hear(home, 2_000f, now = 100))
     }
 }

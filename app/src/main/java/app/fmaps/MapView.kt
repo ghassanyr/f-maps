@@ -30,6 +30,7 @@ import app.fmaps.core.worldPixels
 import app.fmaps.core.worldX
 import app.fmaps.core.worldY
 import java.io.File
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -96,8 +97,17 @@ class MapView(context: Context) : View(context) {
     }
 
     /** Where the phone is. */
-    var me: Point? = null
-        set(v) { field = v; invalidate() }
+    private var me: Point? = null
+    private var meOld = false
+    private var meMetres = 0f
+
+    /** Shows the phone: grey if that is [old], and with a circle if it is only right to some [metres]. */
+    fun place(point: Point?, old: Boolean, metres: Float) {
+        me = point
+        meOld = old
+        meMetres = metres
+        invalidate()
+    }
 
     /** Which way it points, in degrees from north, or null if that is not known. */
     var heading: Float? = null
@@ -466,14 +476,19 @@ class MapView(context: Context) : View(context) {
         me?.let {
             val x = toX(worldX(it))
             val y = toY(worldY(it))
-            fill.color = BLUE
+            val color = if (meOld) GREY else BLUE
+            fill.color = color
+            if (meMetres > 0) {
+                fill.alpha = 34
+                canvas.drawCircle(x, y, (toX(worldX(it) + meMetres / (111_195 * cos(Math.toRadians(it.lat))) / 360) - x), fill)
+            }
             if (ring > 0) {
                 fill.alpha = (90 * (1 - ring)).toInt()
                 canvas.drawCircle(x, y, (10 + 34 * ring) * density, fill)
             }
             fill.alpha = 40
             canvas.drawCircle(x, y, 20 * density, fill)
-            heading?.let { h -> // like the light of a torch
+            heading?.takeIf { !meOld }?.let { h -> // like the light of a torch
                 val r = BEAM * density
                 canvas.save()
                 canvas.translate(x, y)
@@ -483,7 +498,7 @@ class MapView(context: Context) : View(context) {
             }
             fill.color = Color.WHITE
             canvas.drawCircle(x, y, 9 * density, fill)
-            fill.color = BLUE
+            fill.color = color
             canvas.drawCircle(x, y, 6.5f * density, fill)
         }
         scene.goal?.let { drawPin(canvas, toX(worldX(it)), toY(worldY(it))) }
@@ -801,5 +816,6 @@ class MapView(context: Context) : View(context) {
         /** Milliseconds in which a tile appears. */
         private const val FADE = 160f
         val BLUE = Color.rgb(0x1A, 0x73, 0xE8)
+        val GREY = 0xFF7A868F.toInt()
     }
 }

@@ -43,6 +43,7 @@ private const val DAY = 86_400
  * Without [streets], every walk is a straight line with something added.
  */
 class Router(private val net: Network, private val streets: Streets? = null) {
+    private val board = Board(net)
     companion object {
         const val MAX_RIDES = 5
         const val CHANGE_SECONDS = 60
@@ -66,6 +67,12 @@ class Router(private val net: Network, private val streets: Streets? = null) {
 
         /** Walking beyond this many seconds counts three times and not twice. Otherwise a long walk would be the price of a change less. */
         const val WALK_ENOUGH = 600
+
+        /** Journeys with lines that run rarely: how much later or earlier than the best, how many, up to how many cards, and after how many searches. */
+        const val RARE_LATER = 5400
+        private const val RARE_MOST = 2
+        private const val RARE_CARDS = 5
+        private const val RARE_SEARCHES = 3
 
         /** Stops this near are always worth a search of their own, and those hardly further than the nearest one. */
         private const val CLOSE_METRES = 400
@@ -611,15 +618,17 @@ class Router(private val net: Network, private val streets: Streets? = null) {
     }
 
     /** Several sensible journeys. Those that arrive early with few changes and little walking come first, and a long walk comes last. */
-    fun plan(from: Point, to: Point, date: LocalDate, time: Int, limit: Int = 6): List<Journey> {
+    fun plan(from: Point, to: Point, date: LocalDate, time: Int, limit: Int = 6, rare: Boolean = true): List<Journey> {
         val days = daysAround(date)
-        return choose(from, to, limit, time, { it.end }, { time to time + it }) { access, egress, banned -> search(access, egress, days, time, banned) }
+        return choose(from, to, date, limit, rare, time, { it.end }, { time to time + it }) { access, egress, banned -> search(access, egress, days, time, banned) }
     }
 
     /** The same for someone who wants to be there by [deadline]: those that leave late come first. None starts before [time]. */
-    fun planBy(from: Point, to: Point, date: LocalDate, deadline: Int, time: Int, limit: Int = 6): List<Journey> {
+    fun planBy(from: Point, to: Point, date: LocalDate, deadline: Int, time: Int, limit: Int = 6, rare: Boolean = true): List<Journey> {
         val days = daysAround(date)
-        return choose(from, to, limit, -deadline, { -it.start }, { deadline - it to deadline }) { access, egress, banned -> searchBack(access, egress, days, time, deadline, banned) }
+        // Looking back finds when to leave at the latest, but not whether that takes longer than it has to.
+        val onward = { access: IntArray, egress: IntArray, banned: Set<Int>, start: Int -> search(access, egress, days, maxOf(time, start - 60), banned).filter { it.end <= deadline } }
+        return choose(from, to, date, limit, rare, -deadline, { -it.start }, { deadline - it to deadline }, onward) { access, egress, banned -> searchBack(access, egress, days, time, deadline, banned) }
             .filter { it.start >= time }
     }
 
@@ -628,10 +637,13 @@ class Router(private val net: Network, private val streets: Streets? = null) {
     /**
      * Searches several times and keeps what is sensible. [late] says how late a journey is for someone who wants to
      * arrive early, or how early for someone who wants to leave late, on a scale that begins at [zero]. [walking]
-     * gives the start and the end of a walk all the way that takes some seconds.
+     * gives the start and the end of a walk all the way that takes some seconds. [rare] adds lines that run rarely, which
+     * takes longer and is of no use to someone who only wants the first journey. [onward] finds the soonest arrival for
+     * those who leave at some time, where [search] does not do that itself.
      */
     @Synchronized private fun choose(
-        from: Point, to: Point, limit: Int, zero: Int, late: (Journey) -> Int, walking: (Int) -> Pair<Int, Int>,
+        from: Point, to: Point, date: LocalDate, limit: Int, rare: Boolean, zero: Int, late: (Journey) -> Int, walking: (Int) -> Pair<Int, Int>,
+        onward: ((IntArray, IntArray, Set<Int>, Int) -> List<Journey>)? = null,
         search: (IntArray, IntArray, Set<Int>) -> List<Journey>,
     ): List<Journey> {
         val found = LinkedHashMap<List<Any>, Journey>()
@@ -672,8 +684,55 @@ class Router(private val net: Network, private val streets: Streets? = null) {
         val tolerable = if (best == null) 0 else best + maxOf(1200, (best - zero) / 2)
         val sensible = journeys.filter { j -> late(j) <= tolerable && (journeys + also).none { it !== j && beats(it, j) } }
             .sortedWith(compareBy({ late(it) + burden(it) }, late, { it.rides.size }, { -it.start }))
-        return (sensible.take(limit - also.size) + also)
+        val shown = sensible.take(limit - also.size)
+        val more = if (!rare) emptyList() else rarely(shown, found.values, date, late) { banned, most ->
+            val ways = listOf(access to egress, (near ?: access) to (nearEnd ?: egress)).take(if (near == null && nearEnd == null) 1 else 2)
+            ways.flatMap { (a, b) ->
+                val all = search(a, b, banned)
+                val last = all.lastOrNull { it.rides.size <= most }
+                all + if (onward == null || last == null) emptyList() else onward(a, b, banned, last.start)
+            }
+        }
+        return (shown + more + also)
             .map { j -> if (streets == null) j else withPaths(j, feet, last, to) }
+    }
+
+    /**
+     * Journeys with lines that run rarely. They leave or arrive long before or after the best one, so a search for the best
+     * hides them, and still they can be the ones that people like. They come after those that are [shown] and are not
+     * much worse: no more changes, little walking, and something else than what is there already. [found] is what earlier
+     * searches brought, and [search] leaves out some lines and looks for journeys with at most so many vehicles. Nobody
+     * takes them for the time at which they leave, so the quick ones are best.
+     */
+    private fun rarely(shown: List<Journey>, found: Collection<Journey>, date: LocalDate, late: (Journey) -> Int, search: (banned: Set<Int>, most: Int) -> List<Journey>): List<Journey> {
+        val first = shown.firstOrNull()?.takeIf { it.rides.isNotEmpty() } ?: return emptyList()
+        val room = minOf(RARE_MOST, RARE_CARDS - shown.size)
+        if (room <= 0) return emptyList()
+        fun line(j: Journey) = net.patternLine[j.rides[0].pattern]
+        fun fits(j: Journey) = j.rides.size in 1..first.rides.size
+        val all = ArrayList(found.filter(::fits))
+        // Only the line itself is left out, and not all that go the same way: one of those may be what is looked for.
+        val known = shown.filter { it.rides.isNotEmpty() }.mapTo(HashSet(), ::line)
+        for (i in 1..RARE_SEARCHES) {
+            val next = search(known, first.rides.size).filter(::fits)
+            all += next
+            if (!known.addAll(next.map(::line))) break
+        }
+        val most = shown.minOf(late) + RARE_LATER
+        val out = ArrayList<Journey>()
+        for (j in all.filter { late(it) <= most && it.walkTime <= maxOf(WALK_LAST, first.walkTime) }.sortedBy { it.end - it.start + burden(it) }) {
+            if (out.size < room && (shown + out).none { beats(it, j) || says(it, j, date) }) out += j
+        }
+        return out
+    }
+
+    /** Whether someone who reads the lines of [card] knows about [j] already. A card names all lines that do as well as its own. */
+    private fun says(card: Journey, j: Journey, date: LocalDate): Boolean {
+        if (card.rides.size != j.rides.size) return false
+        val names = j.rides.map { net.line(it.pattern).name }
+        return card.legs.indices.filter { card.legs[it] is Ride }.withIndex().all { (i, leg) ->
+            names[i] == net.line(card.rides[i].pattern).name || names[i] in board.asGood(card, leg, date)
+        }
     }
 
     /** A journey whose walks have no path yet, with the ways along the streets. */

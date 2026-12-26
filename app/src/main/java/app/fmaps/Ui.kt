@@ -198,6 +198,33 @@ class Ui(private val activity: Activity) {
         elevation = dp(4).toFloat()
     }
 
+    /** A few words on the map. [note] fills it. */
+    fun mapNote() = text("", 13f, ink).apply {
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        minHeight = dp(40)
+        gravity = Gravity.CENTER_VERTICAL
+        background = box(surface, 20)
+        elevation = dp(4).toFloat()
+        alpha = 0f
+        visibility = View.INVISIBLE
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+
+    /** Fades a note on the map in and out. A tap on it does [action], if there is one. */
+    fun note(view: TextView, value: String, action: (() -> Unit)?) {
+        if (value != "" && view.text.toString() != value) view.text = value
+        if (action == null) view.setOnClickListener(null) else view.setOnClickListener { action() }
+        view.isClickable = action != null
+        val goal = if (value == "") 0f else 1f
+        if (view.tag == goal) return
+        view.tag = goal
+        view.animate().cancel()
+        if (goal > 0) view.visibility = View.VISIBLE
+        // It waits a moment, because most places are certain before anyone can read this.
+        val wait = if (goal > 0 && view.alpha == 0f) 500L else 0L
+        view.animate().alpha(goal).setStartDelay(wait).setDuration(200).withEndAction { if (goal == 0f) view.visibility = View.INVISIBLE }.start()
+    }
+
     /** A round button with text. The [main] one of a screen has the strong colour. */
     fun pill(label: String, icon: Int = 0, main: Boolean = false, description: String? = null, action: () -> Unit) = text(label, 15f, accent, bold = true).apply {
         gravity = Gravity.CENTER
