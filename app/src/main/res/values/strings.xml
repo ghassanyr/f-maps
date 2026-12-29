@@ -102,7 +102,7 @@
     <string name="location_denied">Without location access, choose a stop or a point on the map.</string>
     <string name="no_location">Still looking for you. It is quicker near a window or outdoors.</string>
     <string name="place_old">Your place %1$s ago</string>
-    <string name="place_rough">Your place, accurate to about %1$s</string>
+    <string name="place_rough">About here, within %1$s</string>
     <string name="place_updating">Updating…</string>
     <string name="place_help">Slow, because only satellites are used. Tap to turn on “Location Accuracy”.</string>
     <string name="place_wifi">Slow, because Wi-Fi is off. Tap to use it only for finding you.</string>
@@ -110,7 +110,9 @@
     <string name="about_hours">%1$d h</string>
     <string name="place_title">Finding you</string>
     <string name="place_known">When you opened the app, your place was known at once.</string>
+    <string name="place_running">Looking for you now, for %1$d s so far.</string>
     <string name="place_tried">When your place was not known at once:</string>
+    <string name="place_untried">No slow searches yet.</string>
     <string name="place_times">%1$s: first place %2$s, exact place %3$s</string>
     <string name="seconds">after %1$.1f s</string>
     <string name="not_found">not found</string>
@@ -119,6 +121,7 @@
     <string name="by_fused">by all sources together</string>
     <string name="without_wifi">without Wi-Fi</string>
     <string name="wifi_about">Wi-Fi is off, so finding you indoors is slow. Android can look for Wi-Fi networks nearby only to find you. Wi-Fi itself stays off.</string>
+    <string name="wifi_before">Indoors, finding you can take a minute, because Android may not look for Wi-Fi networks while Wi-Fi is off. Wi-Fi itself can stay off.</string>
     <string name="wifi_allow">Allow</string>
 
     <string name="or_lines">%1$s or %2$s</string>
@@ -252,6 +255,7 @@
     <string name="timetable_title">Timetable</string>
     <string name="timetable_built">Built on %1$s. Bus times are valid until %2$s.</string>
     <string name="timetable_ended">Built on %1$s. The bus timetable ended on %2$s, %3$s, so changes since then are missing.</string>
+    <string name="version">f-maps %1$s</string>
     <string name="about_title">Sources</string>
     <string name="about">Buses and live positions: İETT, İBB Açık Veri. Metro: Metro İstanbul. Marmaray and M11: TCDD. Ferries: Şehir Hatları, Turyol, Dentur.\n\nMap, places and streets: © OpenStreetMap contributors (ODbL). Offline map: BBBike, drawn with Mapsforge (LGPL 3). Online search: Photon by komoot. Icons: Material Icons (Apache 2.0).</string>
     <string name="no_live_line">This line does not publish live positions.</string>

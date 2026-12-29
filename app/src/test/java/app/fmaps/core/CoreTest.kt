@@ -1440,11 +1440,39 @@ class MotionTest {
         val seek = Seek(start, rough = false, last = last(40 * 60_000))
         check(home, Trust.OLD, seek.told)
         assertFalse(seek.over)
-        assertEquals("too rough to say anything", null, seek.hear(east(500), 900f, start + Seek.PATIENCE))
-        check(home, Trust.SURE, seek.hear(east(150), 250f, start + 6_000)) // the phone has not moved
-        assertFalse("but it may be more exact", seek.over)
-        check(east(20), Trust.SURE, seek.hear(east(20), 12f, start + 15_000))
+        assertEquals("it waits a moment", null, seek.hear(east(500), 900f, start + 1_000))
+        val wide = seek.look(start + Seek.PATIENCE)
+        check(home, Trust.ROUGH, wide) // better than the middle of a wide circle
+        assertEquals("all of it", 1400f, wide!!.metres, 5f)
+        val close = seek.hear(east(150), 250f, start + 6_000)
+        check(home, Trust.ROUGH, close)
+        assertEquals(400f, close!!.metres, 5f)
+        assertEquals("a wider one changes nothing", null, seek.hear(east(500), 900f, start + 40_000))
+        assertFalse(seek.over)
+        check(east(20), Trust.SURE, seek.hear(east(20), 12f, start + 45_000))
         assertTrue(seek.over)
+    }
+
+    @Test fun aRoughPositionConfirmsOnlyAPlaceFromAMomentAgo() {
+        val recent = Seek(start, rough = false, last = last(5 * 60_000))
+        check(home, Trust.SURE, recent.hear(east(150), 250f, start + 500))
+        assertFalse("but it may be more exact", recent.over)
+        val old = Seek(start, rough = false, last = last(45 * 60_000))
+        check(home, Trust.ROUGH, old.hear(east(150), 250f, start + 500))
+    }
+
+    @Test fun theLastExactPlaceCountsAlsoIfARoughOneCameAfterIt() {
+        val exact = last(45 * 60_000)
+        val fits = Seek(start, rough = false, last = Found(east(300), 400f, start - 120_000, Trust.OLD), exact = exact)
+        check(home, Trust.OLD, fits.told)
+        assertEquals("45 minutes, not 2", exact.at, fits.told!!.at)
+        check(home, Trust.ROUGH, fits.hear(east(300), 450f, start + 500))
+        check(east(4_000), Trust.ROUGH, fits.hear(east(4_000), 300f, start + 1_000))
+        check(east(500), Trust.ROUGH, fits.hear(east(500), 280f, start + 2_000)) // it was wrong once
+
+        val gone = Seek(start, rough = false, last = Found(east(3_000), 400f, start - 120_000, Trust.OLD), exact = exact)
+        check(east(3_000), Trust.OLD, gone.told)
+        assertTrue(Seek.exact(listOf(last(1_000, 400f), exact, last(50 * 60_000))) === exact)
     }
 
     @Test fun whoHasTravelledIsNotShownWhereTheyWere() {
@@ -1548,6 +1576,15 @@ class MotionTest {
         assertEquals((12L downTo 3).toList(), all.map { it.began })
         assertEquals("12 900 12300 gps true", all[0].toString())
         assertEquals(emptyList<Tried>(), Tried.read("what is this"))
+
+        // Looking again and again without an end is one search.
+        var metro = Tried.add("", Tried(0, 900, 5_000, "gps", true))
+        for (m in 1L..5) metro = Tried.add(metro, Tried(m * 60_000, null, null, "", true))
+        assertEquals(listOf(300_000L, 0L), Tried.read(metro).map { it.began })
+        metro = Tried.add(metro, Tried(400_000, null, 7_000, "gps", true))
+        assertEquals(3, Tried.read(metro).size)
+        metro = Tried.add(Tried.add(metro, Tried(500_000, null, null, "", true)), Tried(5_000_000, null, null, "", true))
+        assertEquals(5, Tried.read(metro).size)
     }
 
     @Test fun whoAllowsOnlyTheRoughPositionDoesNotWait() {

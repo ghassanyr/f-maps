@@ -24,10 +24,16 @@ class Found(val point: Point, val metres: Float, val at: Long, val trust: Trust)
  * One search for the phone, with the positions that all its sources send. People get something at once: the [last]
  * place, then a rough one from Wi-Fi or phone masts, and an exact one in the end. Times are in milliseconds.
  * [rough] says that the app may only know the rough position, so waiting is no use. With [doubt], something has
- * shown that the last place is wrong, however new it is.
+ * shown that the last place is wrong, however new it is. The last [exact] place can be older than the last one.
  */
-class Seek(private val began: Long, private val rough: Boolean, last: Found? = null, doubt: Boolean = false) {
+class Seek(
+    val began: Long, private val rough: Boolean, last: Found? = null, doubt: Boolean = false,
+    exact: Found? = last?.takeIf { it.metres <= EXACT },
+) {
     private var best: Found? = null
+
+    /** The last exact place, as long as nothing speaks against it. It is a better guess than the middle of a wide circle. */
+    private var anchor = exact?.takeIf { !doubt && began - it.at <= OLDEST && (last == null || it.point.metresTo(last.point) <= maxOf(last.metres, EXACT)) }
 
     /** What is used until something better comes. */
     var told: Found? = null
@@ -49,6 +55,8 @@ class Seek(private val began: Long, private val rough: Boolean, last: Found? = n
             val now = !doubt && age <= NOW && (rough || last.metres <= EXACT)
             val trust = if (now) Trust.SURE else if (age <= FRESH && !doubt) last.trust else Trust.OLD
             if (age <= OLDEST) told = Found(last.point, last.metres, last.at, trust)
+            // The dot stands on the last exact place from the start, if the last rough one says nothing else.
+            if (last.metres > EXACT && trust == Trust.OLD) anchor?.let { told = Found(it.point, it.metres, it.at, Trust.OLD) }
             if (now) {
                 over = true
                 exactAfter = 0
@@ -77,22 +85,29 @@ class Seek(private val began: Long, private val rough: Boolean, last: Found? = n
             exactAfter = now - began
             return tell(Found(new.point, new.metres, new.at, Trust.SURE))
         }
-        if (new != null && (new.metres <= QUICK || now - began >= PATIENCE)) weigh(new)?.let { return tell(it) }
+        if (new != null && (new.metres <= QUICK || now - began >= PATIENCE)) weigh(new, now)?.let { return tell(it) }
         val old = told ?: return null
         return if (old.trust != Trust.OLD && now - old.at > FRESH) tell(Found(old.point, old.metres, old.at, Trust.OLD)) else null
     }
 
-    /** What a rough position means together with the place that is used now, or null if it says nothing about that. */
-    private fun weigh(new: Found): Found? {
-        val old = told ?: return new
-        val apart = old.point.metresTo(new.point)
-        return when {
-            // Something that was more exact and fits is better than the middle of a wide circle.
-            old.trust == Trust.OLD && apart <= new.metres -> if (new.metres <= CONFIRMS) Found(old.point, new.metres, new.at, Trust.SURE) else null
-            old.trust == Trust.ROUGH && apart <= new.metres && new.metres > old.metres -> Found(old.point, old.metres, new.at, Trust.ROUGH)
-            old.trust == Trust.SURE && !new.refutes(old) -> if (new.metres <= CONFIRMS) Found(old.point, old.metres, maxOf(old.at, new.at), Trust.SURE) else null
-            else -> new
+    /** What a rough position means together with what is known, or null if it says nothing new. */
+    private fun weigh(new: Found, now: Long): Found? {
+        val sure = anchor
+        val old = told
+        val confirms = sure != null && new.metres <= CONFIRMS && now - sure.at <= CONFIRMABLE
+        if (old?.trust == Trust.SURE && !new.refutes(old)) return if (confirms) Found(old.point, old.metres, maxOf(old.at, new.at), Trust.SURE) else null
+        if (sure != null) {
+            val apart = sure.point.metresTo(new.point)
+            if (apart <= new.metres) {
+                if (confirms) return Found(sure.point, new.metres, new.at, Trust.SURE)
+                // The dot stays, and its circle takes in all of the new one.
+                val known = old?.takeIf { it.trust == Trust.ROUGH && it.point == sure.point }?.metres ?: Float.MAX_VALUE
+                return Found(sure.point, minOf(known, new.metres + apart.toFloat()), new.at, Trust.ROUGH)
+            }
+            anchor = null
         }
+        if (old?.trust == Trust.ROUGH && new.metres > old.metres && old.point.metresTo(new.point) <= new.metres) return Found(old.point, old.metres, new.at, Trust.ROUGH)
+        return new
     }
 
     private fun Found.refutes(old: Found) = old.refutedBy(point, metres, at)
@@ -123,8 +138,11 @@ class Seek(private val began: Long, private val rough: Boolean, last: Found? = n
         /** Older ones are of no use. */
         const val OLDEST = 2 * 86_400_000L
 
+        /** Up to this age, a place can be confirmed by a rough one. After that, people may have moved within the circle. */
+        const val CONFIRMABLE = 600_000L
+
         /** How long a very rough position waits for a better one. */
-        const val PATIENCE = 5_000L
+        const val PATIENCE = 2_000L
 
         /** After this time, a position gives way to a newer one that is less exact. */
         const val HOLD = 30_000L
@@ -134,6 +152,9 @@ class Seek(private val began: Long, private val rough: Boolean, last: Found? = n
             places.filter { now - it.at <= NOW && it.metres <= EXACT }.maxByOrNull { it.at }
                 // A mast that was heard a moment ago says less than an exact place from before.
                 ?: places.filter { it.metres <= QUICK }.ifEmpty { places }.maxByOrNull { it.at }
+
+        /** The last exact one of them. */
+        fun exact(places: List<Found>): Found? = places.filter { it.metres <= EXACT }.maxByOrNull { it.at }
     }
 }
 
@@ -147,12 +168,19 @@ class Tried(val began: Long, val first: Long?, val exact: Long?, val source: Str
     companion object {
         private const val MOST = 10
 
+        /** Searches without an end that follow each other this closely count as one, as when someone looks at the app again and again in the metro. */
+        private const val SAME = 1_800_000L
+
         /** Reads what [add] has written, the newest first. */
         fun read(text: String) = text.lines().mapNotNull { line ->
             val w = line.split(" ")
             if (w.size != 5) null else w[0].toLongOrNull()?.let { Tried(it, w[1].toLongOrNull(), w[2].toLongOrNull(), w[3].removePrefix("-"), w[4] == "true") }
         }
 
-        fun add(text: String, new: Tried) = (listOf(new) + read(text)).take(MOST).joinToString("\n")
+        fun add(text: String, new: Tried): String {
+            val old = read(text)
+            val again = new.exact == null && old.firstOrNull().let { it != null && it.exact == null && new.began - it.began <= SAME }
+            return (listOf(new) + if (again) old.drop(1) else old).take(MOST).joinToString("\n")
+        }
     }
 }

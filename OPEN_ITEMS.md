@@ -91,6 +91,8 @@ The new design first, because everything else is done with it:
 17. Open the app indoors after an hour: stops and trips are there at once with a grey dot, which turns blue. If the
     note speaks of satellites or Wi-Fi, tap it. Do this about ten times over some days, with Wi-Fi off and Android's
     "Wi-Fi scanning" off and then on. "Finding you" in Settings lists how long each search took.
+    While it searches, a blue dot with a circle comes within about 3 seconds, and routes can be planned from there. The
+    settings end with "f-maps 1.1" or later; otherwise the phone has an older version.
     Walk with the app open: the dot goes along, and the lists do not jump. Look at the battery after 15 minutes.
 18. Look up a trip that a rare line serves: it stands below the others, and not in their place.
 

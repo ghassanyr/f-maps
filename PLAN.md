@@ -176,6 +176,16 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - A tap on a bus in an open route leads to its timetable. The map there showed the line without its buses. Now they are on it as in the open route and on the screen of the line: only those in the direction of the timetable, and seen in the last ten minutes. A line above the times says how many there are and how new that is.
 - **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone and without IBB on 29 December 2026.
 
+### 17. Useful within seconds, also without an exact place
+
+- Indoors, one search took over 40 seconds, and until then there was only the place from 45 minutes ago. The reasons: Android's "Wi-Fi scanning" was off, which leaves only masts and satellites, and the phone still had an older version of the app. No app can force an exact place there, so it has to be useful before that.
+- Phone masts often say "within 1 km". If the last exact place lies in that circle, the dot now stays there, blue, with a circle that shows how far off it can be. Before, the app threw the masts' answer away. Stops and routes start from there at once, and correct themselves when the exact place comes. It takes 2 seconds and no longer 5.
+- A rough position makes the last place certain only for 10 minutes. Before, it did so after hours, too.
+- If Android may not look for Wi-Fi networks, the first screen says so before it matters, with a button to allow it.
+- "Finding you" in the settings records every slow search, also after location was switched off and on, and says how long a search has been going on. The settings end with the version.
+- Decided against, for now: looking in the background. Android gives a hidden app a place only about every 30 minutes, for the permission "Allow all the time".
+- **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 29 December 2026.
+
 ## Risks
 
 - The bus timetable ends on 31 December 2026. After that the app keeps using it and says so, until IBB publishes a new one and the builder is run again.

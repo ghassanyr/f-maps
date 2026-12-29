@@ -92,7 +92,7 @@ private const val MOVED_MS = 20_000L
 /** So many metres from the place that the first screen shows, its map moves to the phone again. */
 private const val AWAY = 300
 
-/** A search that was left sooner than this says nothing about how long searches take. */
+/** A search that was left sooner than this says nothing about how long searches take. So does a short one while the app is open. */
 private const val TRIED_MS = 5_000L
 
 /** Most bus times are estimates, so whoever wants to be somewhere in time is there this many seconds before. */
@@ -410,8 +410,7 @@ class MainActivity : Activity() {
         compass.stop()
         unregisterReceiver(switched)
         // onStart begins anew. What a search has heard until now is of no use after a while.
-        seek?.let { if (it === timed && SystemClock.elapsedRealtime() - timedAt >= TRIED_MS) note(it, "") }
-        spot?.takeIf { it.trust == Trust.SURE }?.let(::keep)
+        certain?.let(::keep)
         stopLooking()
         main.removeCallbacks(ticker)
         super.onStop()
@@ -793,9 +792,11 @@ class MainActivity : Activity() {
     private fun homeScreen(): Screen = Screen(Head.SEARCH, getString(R.string.app_name), 0, 0.5, Sheet.At.LOW).apply {
         class Row(val trip: Trip, val view: Ui.TripRow)
         key = HOME
+        val wifiNews = ui.column()
         val mapNews = ui.column()
         val tripList = ui.column()
         val nearList = ui.column()
+        list.addView(wifiNews)
         list.addView(mapNews)
         list.addView(tripList)
         list.addView(ui.heading(getString(R.string.near_you)), ui.inset(14))
@@ -811,6 +812,20 @@ class MainActivity : Activity() {
         var onMap: List<Int>? = null
         var framed: Point? = null
         var turns = 0
+
+        /** Says before it matters that finding the phone will be slow, and how to change that. */
+        fun fillWifi() {
+            val memory = getPreferences(MODE_PRIVATE)
+            val needed = !memory.getBoolean(WIFI_READ, false) && mayLocate() && noWifi()
+            if (needed == wifiNews.childCount > 0) return
+            wifiNews.removeAllViews()
+            if (!needed) return
+            wifiNews.addView(ui.notice(getString(R.string.wifi_before)) {
+                memory.edit().putBoolean(WIFI_READ, true).apply()
+                fillWifi()
+            }, ui.inset(4))
+            wifiNews.addView(ui.row().apply { addView(ui.pill(getString(R.string.wifi_allow), action = ::askForWifi)) }, ui.inset(8))
+        }
 
         var percent: TextView? = null
         var failureRead = false
@@ -962,6 +977,7 @@ class MainActivity : Activity() {
             }
         }
         update = {
+            fillWifi()
             val second = Stops.secondOf(day, now())
             for (row in rows) {
                 val times = row.view.times
@@ -1395,7 +1411,7 @@ class MainActivity : Activity() {
         if (code != WIFI) return
         if (seek != null) listen() // so that Android looks again at once
         sayDoubt()
-        current?.takeIf { it.key == SETTINGS }?.fill?.invoke()
+        current?.let { if (it.key == SETTINGS) it.fill() else it.update() }
     }
 
     /** Writes the note on the map about the place of the phone, or takes it away. */
@@ -1455,18 +1471,21 @@ class MainActivity : Activity() {
         then()
     }
 
-    /** The best place that is known from before: from this app's search, from any source of the phone, or from the last time. */
+    /** The last exact place, also if only rough ones came after it. It is read from what [keep] has written once. */
+    private var certain: Found? = null
+
+    /** All places that are known from before: from this app's searches, from any source of the phone, and from the last time. */
     @SuppressLint("MissingPermission") // only called if mayLocate
-    private fun remembered(): Found? {
+    private fun remembered(): List<Found> {
         val manager = getSystemService(LocationManager::class.java)
         val others = manager.allProviders.mapNotNull { manager.getLastKnownLocation(it) }
             .map { Found(Point(it.latitude, it.longitude), metresOf(it), it.elapsedRealtimeNanos / 1_000_000, Trust.OLD) }
         // Android forgets it when location is turned off or the phone restarts. The clock may have been changed since.
-        val kept = getPreferences(MODE_PRIVATE).getString(LAST_PLACE, null)?.takeIf { spot == null }?.split(" ")?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 4 }?.let { (lat, lon, metres, at) ->
+        if (certain == null) certain = getPreferences(MODE_PRIVATE).getString(LAST_PLACE, null)?.split(" ")?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 4 }?.let { (lat, lon, metres, at) ->
             val age = System.currentTimeMillis() - at.toLong()
             if (age < 0) null else Found(Point(lat, lon), metres.toFloat(), SystemClock.elapsedRealtime() - age, Trust.OLD)
         }
-        return Seek.newest(listOfNotNull(spot, kept) + others, SystemClock.elapsedRealtime())
+        return listOfNotNull(spot, certain) + others
     }
 
     /** When a place was last kept, in the time of [SystemClock.elapsedRealtime]. */
@@ -1488,9 +1507,8 @@ class MainActivity : Activity() {
     /** Whether the phone has been found and its place is being renewed. */
     private var tracking = false
 
-    /** The first search since the app came to the front, whose times are in the settings, and when it began. */
+    /** The first search since the app came to the front. */
     private var timed: Seek? = null
-    private var timedAt = 0L
 
     /** The map goes along with the phone until its place is certain, after a tap on the button for that. */
     private var following = false
@@ -1555,15 +1573,13 @@ class MainActivity : Activity() {
         val can = whereabouts(getSystemService(LocationManager::class.java)) != null
         if (can && (seek != null || tracking && !doubt && !outdated())) return true
         val began = SystemClock.elapsedRealtime()
-        val new = Seek(began, onlyRoughly(), remembered(), doubt)
+        val before = remembered()
+        val new = Seek(began, onlyRoughly(), Seek.newest(before, began), doubt, Seek.exact(before))
         // Also when location is off, the last place is better than none.
         val known = new.told
         if (known != null && (known.at != spot?.at || known.trust != spot?.trust)) use(known)
         if (!can) return false
-        if (timed == null) {
-            timed = new
-            timedAt = began
-        }
+        if (timed == null) timed = new
         if (new.over) {
             track()
             return true
@@ -1617,6 +1633,7 @@ class MainActivity : Activity() {
 
     /** Ends a search, and does not renew the place any more. */
     private fun stopLooking() {
+        seek?.let { note(it, "") }
         stopSeeking()
         tracking = false
         getSystemService(LocationManager::class.java).removeUpdates(listener)
@@ -1625,16 +1642,19 @@ class MainActivity : Activity() {
     /** Takes what a search has found, and ends the search if that is exact. [source] is what found it. */
     private fun tell(new: Found?, source: String = "") {
         seek?.takeIf { it.over }?.let {
-            if (it === timed) note(it, source)
+            note(it, source)
             stopSeeking()
             track()
+            current?.takeIf { s -> s.key == SETTINGS }?.update?.invoke()
         }
         if (new != null && !isDestroyed) use(new) else sayDoubt()
     }
 
     /** Writes down how a search went, for the settings. */
     private fun note(s: Seek, source: String) {
-        val began = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - timedAt)
+        val took = SystemClock.elapsedRealtime() - s.began
+        if (took < TRIED_MS && !(s.over && s === timed)) return
+        val began = System.currentTimeMillis() - took
         val store = getPreferences(MODE_PRIVATE)
         store.edit().putString(TRIED, Tried.add(store.getString(TRIED, "").orEmpty(), Tried(began, s.roughAfter, s.exactAfter, source, !noWifi()))).apply()
     }
@@ -1650,7 +1670,10 @@ class MainActivity : Activity() {
         val now = SystemClock.elapsedRealtime()
         spot = new
         if (new.trust == Trust.SURE) {
-            if (old?.trust != Trust.SURE || now - kept >= REFRESH_MS) keep(new)
+            if (new.metres <= Seek.EXACT || onlyRoughly()) {
+                certain = new
+                if (old?.trust != Trust.SURE || now - kept >= REFRESH_MS) keep(new)
+            }
             val start = listOfNotNull(from, to).firstOrNull { it.mine }?.point
             if (loose && astray == null && start != null) {
                 astray = p.metresTo(start) > ELSEWHERE
@@ -2327,6 +2350,7 @@ class MainActivity : Activity() {
         fun heading(text: Int, top: Int) = list.addView(ui.heading(getString(text)), ui.inset(top))
         fun body(text: String) = list.addView(ui.text(text, 14f, ui.muted), ui.inset(4))
         if (nearby.isNotEmpty()) map(MapView.Scene(markers = signs(nearby.map { it.stop })))
+        var running: TextView? = null // about a search that is going on
 
         fill = {
             list.removeAllViews()
@@ -2356,15 +2380,14 @@ class MainActivity : Activity() {
             }
 
             val tried = Tried.read(getPreferences(MODE_PRIVATE).getString(TRIED, "").orEmpty())
-            val known = timed?.exactAfter == 0L
-            val blind = mayLocate() && noWifi()
-            if (known || blind || tried.isNotEmpty()) heading(R.string.place_title, 24)
-            if (blind) {
+            heading(R.string.place_title, 24)
+            running = seek?.let { ui.text(runningText(it), 14f, ui.ink).also { v -> list.addView(v, ui.inset(4)) } }
+            if (mayLocate() && noWifi()) {
                 body(getString(R.string.wifi_about))
                 list.addView(ui.flow(8).apply { addView(ui.pill(getString(R.string.wifi_allow), action = ::askForWifi)) }, ui.inset(10))
             }
-            if (known) body(getString(R.string.place_known))
-            if (tried.isNotEmpty()) body(getString(R.string.place_tried))
+            if (seek == null && timed?.exactAfter == 0L) body(getString(R.string.place_known))
+            body(getString(if (tried.isEmpty()) R.string.place_untried else R.string.place_tried))
             for (t in tried) body(triedText(t))
 
             heading(R.string.timetable_title, 24)
@@ -2374,13 +2397,22 @@ class MainActivity : Activity() {
                 else getString(R.string.timetable_built, built, until.format(DAY)))
             heading(R.string.about_title, 24)
             body(getString(R.string.about))
+            body(getString(R.string.version, packageManager.getPackageInfo(packageName, 0).versionName))
+        }
+        update = {
+            val s = seek
+            val line = running
+            if ((s == null) != (line == null)) fill() else if (s != null) line?.text = runningText(s)
         }
         fill()
     }
 
+    private fun seconds(ms: Long?) = ms?.let { getString(R.string.seconds, it / 1000.0) } ?: getString(R.string.not_found)
+
+    private fun runningText(s: Seek) = getString(R.string.place_running, ((SystemClock.elapsedRealtime() - s.began) / 1000).toInt())
+
     /** How long one search for the phone took, and what found it. */
     private fun triedText(t: Tried): String {
-        fun seconds(ms: Long?) = ms?.let { getString(R.string.seconds, it / 1000.0) } ?: getString(R.string.not_found)
         val source = when (t.source) {
             LocationManager.GPS_PROVIDER -> R.string.by_satellites
             LocationManager.NETWORK_PROVIDER -> R.string.by_network
@@ -2496,6 +2528,7 @@ class MainActivity : Activity() {
         const val EXPIRY_READ = "expiry read"
         const val LAST_PLACE = "last place"
         const val TRIED = "searches for the phone"
+        const val WIFI_READ = "wifi read"
 
         // What a live line shows when it is not about a bus. See Live.stage for the other numbers.
         const val LOADING = -2
