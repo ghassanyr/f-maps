@@ -45,6 +45,7 @@ import app.fmaps.core.Board
 import app.fmaps.core.Bus
 import app.fmaps.core.Found
 import app.fmaps.core.Journey
+import app.fmaps.core.Line
 import app.fmaps.core.Live
 import app.fmaps.core.Mode
 import app.fmaps.core.Network
@@ -2196,8 +2197,8 @@ class MainActivity : Activity() {
             addView(ui.chip(line))
             addView(ui.heading(getString(R.string.towards, direction.towards)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = ui.dp(10) })
         }, ui.inset(2))
-        val status = ui.text(getString(if (line.mode == Mode.BUS) R.string.live_loading else R.string.no_live_line), 14f,
-            if (line.mode == Mode.BUS) ui.live else ui.muted, bold = line.mode == Mode.BUS)
+        val live = if (line.mode == Mode.BUS) LiveLine(this, line, direction) else null
+        val status = live?.status ?: ui.text(getString(R.string.no_live_line), 14f, ui.muted)
         list.addView(status, ui.inset(4))
         least = status
         list.addView(ui.flow(8).apply {
@@ -2229,24 +2230,9 @@ class MainActivity : Activity() {
                     .joinToString("   ") { clock(it) }.ifEmpty { getString(R.string.last_stop) }
             }
         }
-        var said = LOADING
         update = {
             renewTimes()
-            val buses = if (line.mode == Mode.BUS) LiveBuses.of(line.name)?.filter { Live.sameDirection(it.route, net.patternCode[direction.main]) } else null
-            val failed = LiveBuses.failed(line.name)
-            val fresh = buses.orEmpty().filter { it.age(now()) <= Live.USABLE }
-            if (line.mode == Mode.BUS) {
-                val text = when {
-                    failed -> getString(R.string.live_failed)
-                    buses == null -> getString(R.string.live_loading)
-                    fresh.isEmpty() -> getString(R.string.no_buses)
-                    else -> resources.getQuantityString(R.plurals.buses, fresh.size, fresh.size, ago(fresh.minBy { it.age(now()) }))
-                }
-                val say = if (buses == null && !failed) LOADING else if (failed || fresh.isEmpty()) NONE else 0
-                ui.update(status, text, matters = say != said)
-                said = say
-                showBuses(this, fresh.map { Shown(it, line.name, direction.towards) })
-            }
+            val fresh = live?.show().orEmpty()
             val at = fresh.groupBy { Live.stopIndex(net, direction.main, it) }
             details.forEachIndexed { i, view ->
                 val (here, near) = at[i].orEmpty().partition { it.age(now()) <= Live.CURRENT }
@@ -2257,7 +2243,6 @@ class MainActivity : Activity() {
                 ).joinToString("\n")
                 view.setTextColor(if (here.isEmpty()) ui.muted else ui.live)
             }
-            if (line.mode == Mode.BUS) askLive(this, listOf(line.name))
         }
     }
 
@@ -2289,6 +2274,11 @@ class MainActivity : Activity() {
                 addView(ui.chip(line))
                 addView(ui.heading(getString(R.string.towards, direction.towards)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = ui.dp(10) })
             }, ui.inset(2))
+            if (line.mode == Mode.BUS) {
+                val live = LiveLine(this, line, direction)
+                list.addView(live.status, ui.inset(4))
+                update = { live.show() }
+            }
             if (directions.size > 1) list.addView(ui.row().apply {
                 addView(ui.pill(getString(R.string.other_way), R.drawable.swap) { otherWay(directions, way) { change(it, 0, chosen) } })
             }, ui.inset(10))
@@ -2462,6 +2452,38 @@ class MainActivity : Activity() {
         }
         val more = if (buses.size > named.size) listOf(getString(R.string.map_more, buses.size - named.size)) else emptyList()
         map.contentDescription = getString(R.string.map_buses, (named + more).joinToString("; "))
+    }
+
+    /** The live buses of a line that go in one [direction], on the map of a [screen] and in words. */
+    private inner class LiveLine(private val screen: Screen, private val line: Line, private val direction: Board.Direction) {
+        val status = ui.text(getString(R.string.live_loading), 14f, ui.live, bold = true)
+        private var said = LOADING
+
+        init {
+            screen.buses = shown(fresh()) // those that are known already are there when the screen opens
+        }
+
+        private fun fresh() = LiveBuses.of(line.name).orEmpty().filter { it.age(now()) <= Live.USABLE && Live.sameDirection(it.route, net.patternCode[direction.main]) }
+        private fun shown(buses: List<Bus>) = buses.map { Shown(it, line.name, direction.towards) }
+
+        /** Brings both up to date, and asks for news if it is time to. Returns the buses. */
+        fun show(): List<Bus> {
+            val fresh = fresh()
+            val failed = LiveBuses.failed(line.name)
+            val waiting = LiveBuses.of(line.name) == null
+            val text = when {
+                failed -> getString(R.string.live_failed)
+                waiting -> getString(R.string.live_loading)
+                fresh.isEmpty() -> getString(R.string.no_buses)
+                else -> resources.getQuantityString(R.plurals.buses, fresh.size, fresh.size, ago(fresh.minBy { it.age(now()) }))
+            }
+            val say = if (waiting && !failed) LOADING else if (failed || fresh.isEmpty()) NONE else 0
+            ui.update(status, text, matters = say != said)
+            said = say
+            showBuses(screen, shown(fresh))
+            askLive(screen, listOf(line.name))
+            return fresh
+        }
     }
 
     /** Asks for live buses if it is time to, and brings a screen up to date with each answer, unless another one is open by then. */

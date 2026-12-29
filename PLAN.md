@@ -171,6 +171,11 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - Google's own location library is not used. Nothing showed that it is faster, and it would be one more dependency. The list decides whether to try it.
 - **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 29 December 2026.
 
+### 16. Live buses in the timetable of a line
+
+- A tap on a bus in an open route leads to its timetable. The map there showed the line without its buses. Now they are on it as in the open route and on the screen of the line: only those in the direction of the timetable, and seen in the last ten minutes. A line above the times says how many there are and how new that is.
+- **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone and without IBB on 29 December 2026.
+
 ## Risks
 
 - The bus timetable ends on 31 December 2026. After that the app keeps using it and says so, until IBB publishes a new one and the builder is run again.
