@@ -105,13 +105,21 @@
     <string name="place_rough">Your place, accurate to about %1$s</string>
     <string name="place_updating">Updating…</string>
     <string name="place_help">Slow, because only satellites are used. Tap to turn on “Location Accuracy”.</string>
+    <string name="place_wifi">Slow, because Wi-Fi is off. Tap to use it only for finding you.</string>
     <string name="place_elsewhere">You are somewhere else now. Tap for routes from here.</string>
     <string name="about_hours">%1$d h</string>
     <string name="place_title">Finding you</string>
     <string name="place_known">When you opened the app, your place was known at once.</string>
-    <string name="place_times">After you opened the app: first place %1$s, exact place %2$s.</string>
+    <string name="place_tried">When your place was not known at once:</string>
+    <string name="place_times">%1$s: first place %2$s, exact place %3$s</string>
     <string name="seconds">after %1$.1f s</string>
-    <string name="not_yet">not yet</string>
+    <string name="not_found">not found</string>
+    <string name="by_satellites">by satellites</string>
+    <string name="by_network">by Wi-Fi or masts</string>
+    <string name="by_fused">by all sources together</string>
+    <string name="without_wifi">without Wi-Fi</string>
+    <string name="wifi_about">Wi-Fi is off, so finding you indoors is slow. Android can look for Wi-Fi networks nearby only to find you. Wi-Fi itself stays off.</string>
+    <string name="wifi_allow">Allow</string>
 
     <string name="or_lines">%1$s or %2$s</string>
     <string name="walk_only">Walk all the way</string>

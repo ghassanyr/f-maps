@@ -23,7 +23,7 @@ What is still to do is in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 | Following a trip | By GPS, only after a tap on "Start trip alerts" and only until arrival. On a ride the place counts, not the clock; without a position, as in the metro, the timetable does |
 | Language | English interface; stop and line names stay in Turkish |
 | Old timetables | Use the freshest source that works. If it fails, use the older data and mark times as approximate. When a timetable has ended, say so once and not on every route |
-| Privacy | Saved and recent trips stay on the phone, and "my location" is saved in them without its position. One last place is kept, on the phone only, so that the next start has something to show; each new one overwrites it. IBB is asked about lines, never about a place |
+| Privacy | Saved and recent trips stay on the phone, and "my location" is saved in them without its position. One last place is kept, on the phone only, so that the next start has something to show; each new one overwrites it. The times of the last ten searches for the phone are kept too, without any place. IBB is asked about lines, never about a place |
 
 ## Data sources (checked 19 December 2026)
 
@@ -161,6 +161,15 @@ Status on 19 December 2026: phases 1 to 5 are done. In phase 6 the test on a rea
 - Lines that run rarely were hidden: everything that left more than half the travel time before the best route was dropped, and a search for the best does not see them. Now up to two such routes stand below the others: up to 90 minutes away from the best, with no more changes and little walking.
 - Measured on 397 random trips: the first route is the same in all of them, none is lost, there are 3.5 cards instead of 3.0, and a search takes 61 ms instead of 33 on the PC. The first screen leaves this out.
 - **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 26 December 2026.
+
+### 15. The same speed each time
+
+- Finding the phone took long only sometimes. Four causes were in the app: a search with a rough place gave up after 45 seconds, which turned GPS off while it was still finding satellites; coming back to the app went on with the old search and its old positions; after an exact place nothing was heard for two minutes; and a rough place from now was preferred to an exact one from half a minute ago. All four are gone.
+- While the app is on the screen, the place is renewed every 5 seconds, and the dot moves along. Lists and routes follow after 50 m, at most every 20 seconds. Without an exact place for a minute, as after the metro, all sources look again. When the app is hidden, it does not listen at all, except while it follows a trip.
+- With Wi-Fi off, and Android's search for Wi-Fi networks off too, only masts and satellites are left indoors, even with "Location Accuracy" on. The app now says so, and one tap opens Android's own question about it. Wi-Fi itself stays off.
+- The settings list the last ten searches: when, how long, what found the phone, and whether Wi-Fi could help. They hold no place.
+- Google's own location library is not used. Nothing showed that it is faster, and it would be one more dependency. The list decides whether to try it.
+- **Done when:** the checks on a real phone in [OPEN_ITEMS.md](OPEN_ITEMS.md) pass. Built and tested without a phone on 29 December 2026.
 
 ## Risks
 
